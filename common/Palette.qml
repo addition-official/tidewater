@@ -9,7 +9,13 @@ import "Scheme.js" as Scheme
 
 Item {
     visible: false
-    readonly property bool dark: Scheme.isDark(Kirigami.Theme.backgroundColor.toString())
+    // Light or dark comes from the application palette, which Plasma sets
+    // from the color scheme. Not Kirigami.Theme: a Palette sits in the
+    // widget's root item, which has no window, and there Kirigami's colors
+    // never arrive (on Plasma 6.6.7 it stays #000000, so light mode got
+    // dark-mode text on a light panel).
+    SystemPalette { id: sys; colorGroup: SystemPalette.Active }
+    readonly property bool dark: Scheme.isDark(sys.window.toString())
     readonly property var r: Scheme.scheme("#466fbd", dark)
 
     readonly property color acc: r.primary
