@@ -72,4 +72,13 @@ Item {
         onTriggered: if (off.hide() || ++tries > 20) stop()
     }
     Component.onCompleted: if (hide()) retry.stop()
+    // A monitor coming back (or waking from sleep) makes Plasma build the
+    // panel's window again, with a new focus line: hide that one too (seen on
+    // Plasma 6.6.7: switch the taskbar's monitor off and on).
+    readonly property var win: Window.window
+    onWinChanged: {
+        panelDone = false;
+        retry.tries = 0;
+        retry.restart();
+    }
 }

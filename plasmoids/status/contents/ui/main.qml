@@ -5,6 +5,7 @@
 // All system access goes through ../code/helper.sh.
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -58,6 +59,9 @@ PlasmoidItem {
         live: root.live
         screenGeometry: Plasmoid.containment ? Plasmoid.containment.screenGeometry : Qt.rect(0, 0, 0, 0)
         freeArea: Plasmoid.containment ? Plasmoid.containment.availableScreenRect : Qt.rect(0, 0, 0, 0)
+        panelWindow: root.compactRepresentationItem ? root.compactRepresentationItem.Window.window : null
+        qtScreen: root.compactRepresentationItem ? root.compactRepresentationItem.qtScreen : Qt.rect(0, 0, 0, 0)
+        panelAtBottom: Plasmoid.location !== PlasmaCore.Types.TopEdge
     }
 
     // Everything the helper reports. See helper.sh status.
@@ -186,6 +190,9 @@ PlasmoidItem {
     // ---- In the panel ---------------------------------------------------------
     compactRepresentation: Item {
         NoOpenLine {}   // no Plasma "open" line over the panel (common/NoOpenLine.qml)
+        // the monitor this panel is on, as Qt has it: up to date at once after
+        // a monitor change, unlike Plasma's area for it (for the volume popup)
+        readonly property rect qtScreen: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
         Layout.minimumWidth: group.width
         Layout.preferredWidth: group.width
         Layout.maximumWidth: group.width
