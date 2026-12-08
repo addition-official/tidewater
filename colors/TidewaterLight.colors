@@ -56,7 +56,7 @@ DecorationFocus=46,93,169
 DecorationHover=46,93,169
 
 [Colors:Tooltip]
-BackgroundNormal=47,48,54
+BackgroundNormal=249,249,251
 BackgroundAlternate=225,226,234
 ForegroundNormal=26,27,33
 ForegroundInactive=67,70,84

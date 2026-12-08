@@ -81,4 +81,6 @@ Item {
         retry.tries = 0;
         retry.restart();
     }
+    // every widget has one of these, so the panel position fix rides along
+    PanelPlace {}
 }

@@ -5,6 +5,7 @@
 // Window data comes from Plasma's own task model (the one its taskbar uses).
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import org.kde.plasma.plasmoid
 import org.kde.plasma.core as PlasmaCore
@@ -697,8 +698,16 @@ PlasmoidItem {
 
         // Centered means centered on the screen (like Windows), not in this strip.
         property real centerX: 0
+        // The monitor as Qt has it (Screen) and where the strip is as Qt has
+        // it (mapToGlobal): both from one source. Plasma's area for the panel's
+        // monitor (containment.screenGeometry) stays out of date for a while
+        // after monitors are rearranged, and mixing it with Qt's positions put
+        // the icons far off centre (seen on Plasma 6.6.7: move the other
+        // monitor to the left). Plasma's area is only the fallback.
+        readonly property real qtScreenX: Screen.virtualX
+        readonly property real qtScreenWidth: Screen.width
         function place() {
-            const screen = Plasmoid.containment.screenGeometry;
+            const screen = qtScreenWidth > 0 ? Qt.rect(qtScreenX, 0, qtScreenWidth, 0) : Plasmoid.containment.screenGeometry;
             const here = strip.mapToGlobal(0, 0).x;
             const want = screen.x + (screen.width - row.width) / 2 - here;
             centerX = Math.max(0, Math.min(strip.width - row.width, want));
@@ -707,7 +716,16 @@ PlasmoidItem {
         // resolution/scale changes or moving to another screen keep our width
         readonly property rect screenGeo: Plasmoid.containment.screenGeometry
         onScreenGeoChanged: Qt.callLater(place)
+        onQtScreenXChanged: Qt.callLater(place)
+        onQtScreenWidthChanged: Qt.callLater(place)
         onXChanged: Qt.callLater(place)
+        // the panel's window moved (monitors rearranged): the strip moved with it
+        Connections {
+            target: strip.Window.window
+            function onXChanged() { Qt.callLater(strip.place); }
+            function onYChanged() { Qt.callLater(strip.place); }
+            function onWidthChanged() { Qt.callLater(strip.place); }
+        }
         Component.onCompleted: Qt.callLater(place)
         Connections {
             target: row
