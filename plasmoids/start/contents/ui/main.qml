@@ -568,7 +568,7 @@ PlasmoidItem {
 
     // ---- in the panel -------------------------------------------------------------
     compactRepresentation: Item {
-        NoOpenLine {}   // no Plasma "open" line over the panel (common/NoOpenLine.qml)
+        PanelPlace {}   // popups open at the right place (common/PanelPlace.qml)
         Layout.minimumWidth: button.implicitWidth
         Layout.preferredWidth: button.implicitWidth
         Layout.maximumWidth: button.implicitWidth

@@ -125,6 +125,13 @@ rm -f "$FONTDIR/InterVariable.ttf"          # briefly shipped during the 0.3 red
 have fc-cache && fc-cache -f "$FONTDIR" >/dev/null 2>&1 || true
 say "Installed fonts: Rubik, Material Symbols Rounded"
 
+# ---- no blue lines along the panel ----------------------------------------------
+if bash theme/panel-line.sh install; then
+    say "Turned off Plasma's blue lines along the panel"
+else
+    warn "Could not turn off Plasma's blue lines along the panel (not serious)"
+fi
+
 # ---- shared settings module ----------------------------------------------------
 # Tidewater's settings (shared/Settings.qml). Every widget imports this folder
 # by the same relative path from its own installed folder, so they all share

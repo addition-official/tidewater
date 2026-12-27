@@ -1,5 +1,14 @@
 # Working on Tidewater
 
+## Match Windows 11 very closely
+
+Tidewater is supposed to be super, super close to Windows 11, in how it
+behaves as well as how it looks. When deciding how something should work, do
+what Windows 11 does, including the small cases (for example, pressing volume
+up at 100% still shows the volume popup). If Plasma does it differently, follow
+Windows. If you aren't sure what Windows does, look it up or ask the owner
+instead of guessing.
+
 ## Only use main
 
 The owner wants all work on the `main` branch. This is their explicit

@@ -98,7 +98,8 @@ asks you to type `delete` first. With the backups gone, this can't be undone.
   24-hour time, and the date in any order you like
 - **Volume popup** in the Windows 11 style: changing the volume (keys, a
   volume knob, a headset's buttons) shows a small card with the level at the
-  bottom of the main monitor, optionally with the number. Tidewater's own
+  bottom of the main monitor, optionally with the number. The volume keys
+  always show it, also at 0% and 100%. Tidewater's own
   slider and scrolling don't show it. Plasma's own volume popup is off while
   it is on
 - **Notifications**, like Windows 11: click the clock to see them above the
@@ -213,6 +214,9 @@ from it and were modified for Tidewater:
 - the color schemes: `colors/TidewaterLight.colors`, `colors/TidewaterDark.colors`
 - the Alt+Tab switcher: `switcher/tidewater-switcher/`
 - parts of the overall design
+
+`theme/tabbar.svg` is from KDE's Breeze Plasma theme (LGPL), with the lines
+Plasma draws along the panel made transparent.
 
 Fonts: Rubik (SIL Open Font License, `fonts/OFL-Rubik.txt`) and Material
 Symbols Rounded (Apache License 2.0, `fonts/LICENSE-MaterialSymbols.txt`).

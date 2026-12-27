@@ -3,7 +3,8 @@
 // The Windows 11 style volume popup: a small card at the bottom of the main
 // monitor, just above the panel. It shows whenever the volume or mute changes
 // (volume keys, a knob, headset buttons), except for changes made with
-// Tidewater's own slider and scrolling. It takes no clicks and goes away on
+// Tidewater's own slider and scrolling, and on every press of a volume key,
+// also at 0 % and 100 % where nothing changes. It takes no clicks and goes away on
 // its own.
 //
 // The level comes live from Plasma's volume module (LiveVolume.qml), so the
@@ -56,7 +57,14 @@ Item {
 
     function changed() {
         const now = Date.now();
-        if (!active || vol < 0 || now < quietUntil || now - switched < 500)
+        if (now < quietUntil || now - switched < 500)
+            return;
+        show();
+    }
+    // Also called for every press of a volume key (VolumeKeys.qml): at 0 % and
+    // 100 % the volume may not change, and Windows shows the popup all the same.
+    function show() {
+        if (!active || vol < 0)
             return;
         if (!showing)
             showing = true;              // the window is made, then shown (onLoaded)

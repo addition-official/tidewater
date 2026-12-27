@@ -64,6 +64,14 @@ PlasmoidItem {
         panelAtBottom: Plasmoid.location !== PlasmaCore.Types.TopEdge
     }
 
+    // Every press of a volume key shows the popup, also when the volume is
+    // already at the end (0 % or 100 %) and stays the same, like Windows.
+    Loader { id: volumeKeys; source: "VolumeKeys.qml"; active: volumePopup.active }
+    Connections {
+        target: volumeKeys.item
+        function onPressed() { volumePopup.show(); }
+    }
+
     // Everything the helper reports. See helper.sh status.
     property var st: ({})
     readonly property bool ready: st.user !== undefined
@@ -189,7 +197,7 @@ PlasmoidItem {
 
     // ---- In the panel ---------------------------------------------------------
     compactRepresentation: Item {
-        NoOpenLine {}   // no Plasma "open" line over the panel (common/NoOpenLine.qml)
+        PanelPlace {}   // popups open at the right place (common/PanelPlace.qml)
         // the monitor this panel is on, as Qt has it: up to date at once after
         // a monitor change, unlike Plasma's area for it (for the volume popup)
         readonly property rect qtScreen: Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height)
