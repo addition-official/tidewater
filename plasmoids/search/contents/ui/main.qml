@@ -94,10 +94,31 @@ PlasmoidItem {
         property string query: ""
         property int selected: 0
         property bool typing: false      // between startTyping() and stopTyping()
-        property string tab: "all"       // the panel's filter: all, apps, documents, folders, settings
+        property string tab: "all"       // the panel's filter (common/SearchPanel.qml)
         onTabChanged: selected = 0
         readonly property var results: owner && query.trim().length > 0 ? owner.searchIn(query, tab) : []
+        // before you type, the arrow keys go through the Recent list (-1: none)
+        property int homeSel: -1
+        function move(step) {
+            if (query.trim().length > 0)
+                selected = Math.max(0, Math.min(results.length - 1, selected + step));
+            else
+                homeSel = Math.max(-1, Math.min(list.homeItems.length - 1, homeSel + step));
+        }
+        function enter() {
+            if (query.trim().length > 0) activate(results[selected]);
+            else if (homeSel >= 0) activate(list.homeItems[homeSel]);
+        }
+        // the panel's back arrow, and a Quick search
+        function setQuery(t) {
+            tab = "all";
+            field.text = t;
+            field.cursorPosition = t.length;
+            field.forceActiveFocus();
+        }
         function startTyping() {
+            homeSel = -1;
+            if (owner) { owner.py("apps"); owner.py("recent"); }     // anything new
             resultsPopup.place();          // in place before it shows (no flash)
             Settings.searchStarted(searchBar.parent);  // a search box on another monitor stops
             typing = true;
@@ -137,9 +158,7 @@ PlasmoidItem {
         }
         function activate(item) {
             if (!item || !owner) return;
-            if (item.kind === "app" || item.kind === "setting") owner.launch(item.id);
-            else if (item.kind === "file") owner.openUrl(item.url);
-            else if (item.kind === "action") owner.session(item.id);
+            owner.openResult(item);
             stopTyping(false);
         }
 
@@ -217,6 +236,7 @@ PlasmoidItem {
                     const box = searchBar.parent;
                     box.query = text;
                     box.selected = 0;
+                    box.homeSel = -1;
                     if (box.owner) box.owner.searchFiles(text);
                 }
                 // Lost the keyboard: clicked somewhere else, so stop typing. Not
@@ -228,11 +248,29 @@ PlasmoidItem {
                     if (!field.activeFocus && !resultsPopup.active && searchBar.parent.typing)
                         searchBar.parent.stopTyping(false);
                 })
-                Keys.onDownPressed: searchBar.parent.selected = Math.max(0, Math.min(searchBar.parent.results.length - 1, searchBar.parent.selected + 1))
-                Keys.onUpPressed: searchBar.parent.selected = Math.max(0, searchBar.parent.selected - 1)
-                Keys.onReturnPressed: searchBar.parent.activate(searchBar.parent.results[searchBar.parent.selected])
-                Keys.onEnterPressed: searchBar.parent.activate(searchBar.parent.results[searchBar.parent.selected])
+                Keys.onDownPressed: searchBar.parent.move(1)
+                Keys.onUpPressed: searchBar.parent.move(-1)
+                Keys.onReturnPressed: searchBar.parent.enter()
+                Keys.onEnterPressed: searchBar.parent.enter()
                 Keys.onEscapePressed: searchBar.parent.stopTyping(true)
+                // the rest of the best match's name after what you typed, like
+                // Windows; the right arrow takes it, Enter opens it anyway
+                Keys.onRightPressed: event => {
+                    if (ghost.visible) searchBar.parent.setQuery(text + ghost.text);
+                    else event.accepted = false;
+                }
+                Text {
+                    id: ghost
+                    x: field.cursorRectangle.x + 1
+                    y: field.cursorRectangle.y
+                    width: Math.max(0, field.width - x)
+                    visible: text.length > 0 && field.cursorPosition === field.length
+                    text: searchBar.parent.owner ? searchBar.parent.owner.completion(field.text, searchBar.parent.results) : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    font: field.font
+                    color: design.mut
+                }
             }
             // Until you are typing, a click anywhere on the box (above the text
             // field) starts typing: the panel has to be asked for the keyboard.
@@ -268,21 +306,31 @@ PlasmoidItem {
             onVisibleChanged: if (visible) Qt.callLater(place)
             onWidthChanged: if (visible) place()
             onHeightChanged: if (visible) place()
-            // above the box, its left edge lined up with the box, kept on the
+            // Like Windows: 832 x 865 (less on a smaller screen), 12 from the
+            // taskbar, its left edge lined up with the box, kept on the
             // panel's monitor
+            readonly property int edges: margins ? margins.top + margins.bottom : 0
+            readonly property int sides: margins ? margins.left + margins.right : 0
+            property int room: 865
             function place() {
                 const g = Plasmoid.containment.screenGeometry;
                 const p = searchBar.mapToGlobal(0, 0);
-                const w = list.width + (margins ? margins.left + margins.right : 0);
-                const h = list.height + (margins ? margins.top + margins.bottom : 0);
-                x = Math.max(g.x + 8, Math.min(g.x + g.width - w - 8, Math.round(p.x)));
-                y = Math.max(g.y + 8, Math.round(p.y - h - 10));
+                const inPanel = searchBar.mapToItem(null, 0, 0);
+                const win = searchBar.Window.window;
+                const top = Plasmoid.location === PlasmaCore.Types.TopEdge;
+                const barTop = p.y - inPanel.y;
+                const barBottom = barTop + (win ? win.height : searchBar.height);
+                room = Math.min(865, (top ? g.y + g.height - barBottom : barTop - g.y) - 24);
+                x = Math.max(g.x + 8, Math.min(g.x + g.width - 832 - 8, Math.round(p.x)));
+                y = Math.round(top ? barBottom + 12 : barTop - 12 - room);
             }
 
             mainItem: SearchPanel {
                 id: list
                 box: searchBar.parent
                 pal: design
+                width: 832 - resultsPopup.sides
+                height: resultsPopup.room - resultsPopup.edges
             }
         }
     }

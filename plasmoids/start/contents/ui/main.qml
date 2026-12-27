@@ -388,7 +388,7 @@ PlasmoidItem {
         { id: "shutdown", name: "Shut down", glyph: "power_settings_new" },
         { id: "settings", name: "System Settings", glyph: "settings" }
     ]
-    function search(query, files) {
+    function search(query, files, tab) {
         const q = query.trim();
         if (!q) return [];
         const act = a => ({ kind: "action", id: a.id, name: a.name, glyph: a.glyph, description: "Action" });
@@ -397,34 +397,138 @@ PlasmoidItem {
             return actions.filter(a => !t || a.name.toLowerCase().indexOf(t) >= 0).map(act);
         }
         const ql = q.toLowerCase();
-        const scored = [];
-        for (const a of apps) {
-            const n = a.name.toLowerCase();
-            let s = n.startsWith(ql) ? 4 : n.indexOf(ql) >= 0 ? 3
-                  : (a.generic || "").toLowerCase().indexOf(ql) >= 0 ? 2
-                  : ((a.keywords || "") + " " + (a.comment || "")).toLowerCase().indexOf(ql) >= 0 ? 1 : 0;
-            if (s > 0) scored.push({ s: s, a: a });
+        // how well a name fits: all of it, its start, the start of a word in
+        // it, somewhere in it; else its keywords and description
+        const fit = (name, extra1, extra2) => {
+            const n = String(name).toLowerCase();
+            if (n === ql) return 6;
+            if (n.startsWith(ql)) return 5;
+            if (n.split(/[\s\-_.(]+/).some(w => w.startsWith(ql))) return 4;
+            if (n.indexOf(ql) >= 0) return 3;
+            if (String(extra1 || "").toLowerCase().indexOf(ql) >= 0) return 2;
+            return String(extra2 || "").toLowerCase().indexOf(ql) >= 0 ? 1 : 0;
+        };
+        const byFit = (x, y) => y.s - x.s || y.n - x.n || x.r.name.localeCompare(y.r.name);
+        const used = {};       // opened from search before: first among equals
+        for (const h of searchHistory) used[h.k + ":" + h.id] = h.n || 1;
+        const pick = (list, most) => {
+            list = list.filter(x => x.s > 0);
+            list.sort(byFit);
+            return list.slice(0, most);
+        };
+        const entry = (s, r) => ({ s: s, n: used[r.kind + ":" + (r.id || r.url)] || 0, r: r });
+        // a tab of its own has room for more than the "All" tab
+        const alone = tab && tab !== "all";
+        const wants = t => !alone || tab === t;
+        const groups = [];
+        if (wants("apps"))
+            groups.push(pick(apps.map(a => entry(fit(a.name, a.generic, (a.keywords || "") + " " + (a.comment || "")),
+                { kind: "app", id: a.id, name: a.name, icon: a.icon, description: a.generic || a.comment || "" })), alone ? 30 : 6));
+        if (wants("settings"))
+            groups.push(pick(settingsPages.map(p => entry(fit(p.name, "", (p.keywords || "") + " " + (p.comment || "")),
+                { kind: "setting", id: p.id, name: p.name, icon: p.icon, description: p.comment || "System Settings" })), alone ? 30 : 4));
+        if (files && files.q === q) {
+            const found = files.items.map(f => entry(Math.max(1, fit(f.name)),
+                { kind: "file", url: f.url, name: f.name, folder: f.folder, icon: f.icon, changed: f.changed, dir: f.dir,
+                  glyph: f.folder ? "folder_open" : "description", description: f.dir }));
+            if (wants("documents")) groups.push(pick(found.filter(x => !x.r.folder && !isPicture(x.r)), alone ? 30 : 4));
+            if (wants("folders")) groups.push(pick(found.filter(x => x.r.folder), alone ? 30 : 3));
+            if (wants("photos")) groups.push(pick(found.filter(x => isPicture(x.r)), alone ? 30 : 3));
         }
-        scored.sort((x, y) => y.s - x.s || x.a.name.localeCompare(y.a.name));
-        const out = scored.slice(0, 7).map(x => ({ kind: "app", id: x.a.id, name: x.a.name, icon: x.a.icon,
-                                                   description: x.a.generic || x.a.comment || "" }));
-        // System Settings pages, by name first, then by keywords and description
-        const pages = [];
-        for (const p of settingsPages) {
-            const n = p.name.toLowerCase();
-            const s = n.startsWith(ql) ? 3 : n.indexOf(ql) >= 0 ? 2
-                    : ((p.keywords || "") + " " + (p.comment || "")).toLowerCase().indexOf(ql) >= 0 ? 1 : 0;
-            if (s > 0) pages.push({ s: s, p: p });
+        if (!alone)
+            groups.push(pick(actions.map(a => entry(fit(a.name) >= 3 ? fit(a.name) : 0, act(a))), 6));
+        // the best match of all goes first, whatever kind it is (an app before
+        // a setting before a file when they fit equally well)
+        let best = null;
+        for (const g of groups)
+            if (g.length > 0 && (!best || g[0].s > best.s)) best = g[0];
+        const out = best ? [best.r] : [];
+        for (const g of groups)
+            for (const x of g)
+                if (x !== best) out.push(x.r);
+        return out;
+    }
+    function isPicture(f) { return !f.folder && /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i.test(f.name || ""); }
+    // The rest of the best match's name, which the search boxes show after
+    // what you typed ("fire" + "fox"), like Windows. "" if it starts otherwise.
+    function completion(text, results) {
+        const r = results && results.length > 0 ? results[0] : null;
+        if (!r || !text || r.kind === "action") return "";
+        return r.name.toLowerCase().startsWith(text.toLowerCase()) ? r.name.substring(text.length) : "";
+    }
+
+    // ---- what you opened from search ----------------------------------------------
+    // Newest first: { k: app | setting | file, id, n: how often, and for a file
+    // name, icon, folder }. The search panel's Recent list and Top apps.
+    readonly property var searchHistory: {
+        try {
+            const l = JSON.parse(Settings.searchRecent || "[]");
+            return Array.isArray(l) ? l.filter(h => h && h.k && h.id) : [];
+        } catch (e) { return []; }
+    }
+    function saveHistory(list) {
+        Plasmoid.configuration.searchRecent = JSON.stringify(list.slice(0, 60));
+        Plasmoid.configuration.settingsRev = String(Date.now());
+    }
+    // Opens a search result and remembers it.
+    function openResult(item) {
+        if (!item) return;
+        if (item.kind !== "action") {
+            const id = item.kind === "file" ? item.url : item.id;
+            const old = searchHistory.find(h => h.k === item.kind && h.id === id);
+            const h = { k: item.kind, id: id, n: (old ? old.n || 1 : 0) + 1 };
+            if (item.kind === "file") { h.name = item.name; h.icon = item.icon; h.folder = !!item.folder; }
+            saveHistory([h].concat(searchHistory.filter(x => x !== old)));
         }
-        pages.sort((x, y) => y.s - x.s || x.p.name.localeCompare(y.p.name));
-        for (const x of pages.slice(0, 4))
-            out.push({ kind: "setting", id: x.p.id, name: x.p.name, icon: x.p.icon, description: x.p.comment || "System Settings" });
-        if (files && files.q === q)
-            for (const f of files.items.slice(0, 5))
-                out.push({ kind: "file", url: f.url, name: f.name, folder: f.folder, icon: f.icon,
-                           glyph: f.folder ? "folder_open" : "description", description: f.dir });
-        for (const a of actions)
-            if (a.name.toLowerCase().indexOf(ql) >= 0) out.push(act(a));
+        if (item.kind === "app" || item.kind === "setting") launch(item.id);
+        else if (item.kind === "file") openUrl(item.url);
+        else session(item.id);
+    }
+    // Recent, before you type: what you opened from search, then your recent
+    // files. The same shape as search results.
+    readonly property var searchHome: {
+        const out = [];
+        const files = {};
+        for (const h of searchHistory) {
+            if (h.k === "app") {
+                const a = appsById[h.id];
+                if (a) out.push({ kind: "app", id: a.id, name: a.name, icon: a.icon });
+            } else if (h.k === "setting") {
+                const p = settingsPages.find(x => x.id === h.id);
+                if (p) out.push({ kind: "setting", id: p.id, name: p.name, icon: p.icon });
+            } else if (h.k === "file") {
+                files[h.id] = true;
+                out.push({ kind: "file", url: h.id, name: h.name || "", icon: h.icon, folder: !!h.folder });
+            }
+        }
+        for (const f of recent)
+            if (!files[f.url]) out.push({ kind: "file", url: f.url, name: f.name, icon: f.icon, folder: f.folder });
+        return out;
+    }
+    // the x on a Recent entry
+    function forgetSearch(item) {
+        const id = item.kind === "file" ? item.url : item.id;
+        if (searchHistory.some(h => h.k === item.kind && h.id === id))
+            saveHistory(searchHistory.filter(h => !(h.k === item.kind && h.id === id)));
+        if (item.kind === "file") hideRecent(item.url);
+    }
+    // The six apps opened most from search, then the pinned ones.
+    readonly property var topApps: {
+        const out = [];
+        const add = a => { if (a && out.length < 6 && !out.some(x => x.id === a.id || x.name === a.name)) out.push(a); };
+        for (const h of searchHistory.filter(h => h.k === "app" && (h.n || 1) > 1).sort((x, y) => y.n - x.n)) add(appsById[h.id]);
+        for (const a of pinnedApps) add(a);
+        for (const h of searchHistory) if (h.k === "app") add(appsById[h.id]);
+        return out;
+    }
+    // Quick searches: the settings Windows offers there, as this Plasma has them
+    readonly property var quickSearches: {
+        const out = [];
+        for (const id of ["kcm_pulseaudio", "kcm_kscreen", "kcm_bluetooth", "kcm_colors", "kcm_notifications",
+                          "kcm_powerdevilprofilesconfig", "kcm_networkmanagement", "kcm_nightlight", "kcm_mouse"]) {
+            const p = settingsPages.find(x => x.id === id + ".desktop");
+            if (p && out.length < 6) out.push(p.name);
+        }
         return out;
     }
 
@@ -552,16 +656,8 @@ PlasmoidItem {
     readonly property int screenIndex: Plasmoid.containment ? Plasmoid.containment.screen : -1
     function openSearch() { root.expanded = true; }
     // The search, narrowed to one of the search panel's tabs
-    // (all, apps, documents, folders, settings).
-    function searchIn(query, tab) {
-        if (query.trim().length === 0) return [];
-        const keep = tab === "apps" ? (r => r.kind === "app")
-                   : tab === "documents" ? (r => r.kind === "file" && !r.folder)
-                   : tab === "folders" ? (r => r.kind === "file" && r.folder)
-                   : tab === "settings" ? (r => r.kind === "setting")
-                   : (r => true);
-        return search(query, fileResults).filter(keep);
-    }
+    // (all, apps, documents, settings, folders, photos).
+    function searchIn(query, tab) { return search(query, fileResults, tab); }
 
     // Other widgets' "Tidewater settings..." comes here (see Settings.openSettings).
     function openSettingsPage() { Plasmoid.internalAction("configure").trigger(); }

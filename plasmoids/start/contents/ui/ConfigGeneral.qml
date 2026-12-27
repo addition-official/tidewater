@@ -36,6 +36,7 @@ KCM.SimpleKCM {
     property bool cfg_showMenuPower
     property string cfg_startStyle
     property string cfg_startView
+    property string cfg_searchRecent
     property string cfg_alignment
     property int cfg_iconSize
     property bool cfg_expand
@@ -62,6 +63,7 @@ KCM.SimpleKCM {
     property bool cfg_showMenuPowerDefault
     property string cfg_startStyleDefault
     property string cfg_startViewDefault
+    property string cfg_searchRecentDefault
     property string cfg_alignmentDefault
     property int cfg_iconSizeDefault
     property bool cfg_expandDefault

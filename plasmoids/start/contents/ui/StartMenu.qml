@@ -12,7 +12,7 @@
 //   (A to Z, with category filters) on a page of its own.
 // Both: search on top; a slim now-playing card while something plays; your
 // name and the power button at the bottom. Typing turns it into the same
-// search panel as the taskbar's box (common/SearchPanel.qml), 820 wide, with
+// search panel as the taskbar's box (common/SearchPanel.qml), 832 wide, with
 // this box on top, like Windows.
 import QtQuick
 import QtQuick.Controls as QQC2
@@ -29,7 +29,7 @@ Item {
     required property var pal
 
     readonly property bool modern: Settings.startStyle !== "classic"
-    implicitWidth: searching ? 820 : modern ? 800 : 640   // wider while searching, like Windows
+    implicitWidth: searching ? 832 : modern ? 800 : 640   // wider while searching, like Windows
     implicitHeight: modern ? 780 : 700
 
     // float a little away from the panel and the screen edges, like Windows 11
@@ -102,6 +102,8 @@ Item {
     // taskbar's search box shows
     readonly property var owner: app
     function stopTyping() { reset(); }
+    // the search panel's back arrow, and a Quick search
+    function setQuery(t) { search.text = t; search.cursorPosition = t.length; search.forceActiveFocus(); }
     readonly property int pad: 28          // left and right edge of the content
     // Raised surfaces (the category and folder tiles, the search box): a
     // touch lighter than the menu, in light mode white-ish, like Windows 11
@@ -122,9 +124,7 @@ Item {
     function focusSearch() { search.forceActiveFocus(); }
     function activate(item) {
         if (!item) return;
-        if (item.kind === "app" || item.kind === "setting") app.launch(item.id);
-        else if (item.kind === "file") app.openUrl(item.url);
-        else if (item.kind === "action") app.session(item.id);
+        app.openResult(item);
     }
 
     readonly property var categories: [
@@ -1104,7 +1104,20 @@ Item {
             Keys.onTabPressed: event => { if (onPage) sm.kbTab(1); else event.accepted = false; }
             Keys.onBacktabPressed: event => { if (onPage) sm.kbTab(-1); else event.accepted = false; }
             Keys.onLeftPressed: event => { event.accepted = onPage && sm.kbMove(-1); }
-            Keys.onRightPressed: event => { event.accepted = onPage && sm.kbMove(1); }
+            Keys.onRightPressed: event => {
+                if (ghost.visible) { sm.setQuery(text + ghost.text); event.accepted = true; }   // takes the completion
+                else event.accepted = onPage && sm.kbMove(1);
+            }
+            Label {
+                id: ghost       // the rest of the best match's name, like Windows
+                x: search.cursorRectangle.x + 1
+                y: search.cursorRectangle.y
+                width: Math.max(0, search.width - x)
+                visible: text.length > 0 && search.cursorPosition === search.length
+                text: sm.app.completion(search.text, sm.results)
+                font: search.font
+                color: sm.pal.text3
+            }
             Keys.onDownPressed: {
                 if (onPage) { if (sm.kbSection === "") sm.kbTab(1); else sm.kbVertical(1); }
                 else sm.selected = Math.max(0, Math.min(sm.results.length - 1, sm.selected + 1));
@@ -1150,6 +1163,7 @@ Item {
             anchors.topMargin: -14
             box: sm
             pal: sm.pal
+            pad: 8
         }
 
         // ---- the new design: one page that scrolls ----

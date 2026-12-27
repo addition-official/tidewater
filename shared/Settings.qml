@@ -37,6 +37,9 @@ QtObject {
     property bool showBell: false            // separate notification bell (they are in the clock)
     // start menu
     property string startStyle: "new"        // new (one page, like current Windows 11), classic
+    // what you opened from search, newest first (JSON, see the start widget's
+    // searchHistory): kept here so every monitor's search shows the same
+    property string searchRecent: ""
     property string startView: "category"    // the new one's app list: category, grid, list
     property bool showNowPlaying: true
     property bool showMenuPower: true
@@ -69,6 +72,7 @@ QtObject {
             showBell: false,
             startStyle: "new",
             startView: "category",
+            searchRecent: "",
             showNowPlaying: true,
             showMenuPower: true,
             alignment: "center",

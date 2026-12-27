@@ -486,7 +486,7 @@ def reveal(url):
     try_run(["xdg-open", os.path.dirname(path.rstrip("/")) or "/"])
 
 
-def files(query, limit=6):
+def files(query, limit=30):
     if not query or not shutil.which("baloosearch6"):
         return []
     res = []
@@ -494,7 +494,11 @@ def files(query, limit=6):
         path = path.strip()
         if path and os.path.exists(path):
             folder = os.path.isdir(path)
-            res.append({"name": os.path.basename(path), "dir": pretty_dir(path),
+            try:
+                changed = int(os.path.getmtime(path) * 1000)
+            except OSError:
+                changed = 0
+            res.append({"name": os.path.basename(path), "dir": pretty_dir(path), "changed": changed,
                         "url": "file://" + urllib.parse.quote(path), "folder": folder,
                         "icon": file_icon(path, folder)})
     return res

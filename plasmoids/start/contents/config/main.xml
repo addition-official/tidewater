@@ -27,6 +27,8 @@
          and how the new one lists every app (category, grid, list) -->
     <entry name="startStyle" type="String"><default>new</default></entry>
     <entry name="startView" type="String"><default>category</default></entry>
+    <!-- what was opened from search (its Recent list and Top apps), as JSON -->
+    <entry name="searchRecent" type="String"><default></default></entry>
     <!-- recent files taken off the start menu ("Remove from list"); the
          system's own list of recent files is left as it is -->
     <entry name="hiddenRecent" type="StringList"><default></default></entry>
