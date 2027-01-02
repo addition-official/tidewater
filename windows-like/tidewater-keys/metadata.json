@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Id": "tidewater-keys",
+        "Name": "Tidewater: Windows keys",
+        "Description": "Meta+Up, Meta+Down and Meta+M as on Windows",
+        "Authors": [ { "Name": "addition-official" } ],
+        "License": "GPL-3.0-or-later",
+        "Version": "1.0"
+    },
+    "KPackageStructure": "KWin/Script",
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}

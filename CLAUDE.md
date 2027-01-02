@@ -9,6 +9,10 @@ up at 100% still shows the volume popup). If Plasma does it differently, follow
 Windows. If you aren't sure what Windows does, look it up or ask the owner
 instead of guessing.
 
+KWin and Plasma do many things by default that Windows doesn't. Check their
+side too, not only Tidewater's own code. Settings that turn such things off
+belong in `windows-like/windows-like.py`, which remembers the old values.
+
 ## Only use main
 
 The owner wants all work on the `main` branch. This is their explicit

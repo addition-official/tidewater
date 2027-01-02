@@ -238,6 +238,17 @@ if [ "$using_ours" = 1 ] && [ -n "$SWITCHER" ]; then
     say "Updated the Alt+Tab switcher"
 fi
 
+# Things Plasma does by itself that Windows never does (hot corner, bouncing
+# cursor...), and the Windows keys. Each once, with the old value written down.
+windows_like() {
+    have python3 || return 0
+    if python3 windows-like/windows-like.py apply "$@"; then
+        say "Turned off things Plasma does that Windows doesn't, and set the Windows keys"
+    else
+        warn "Could not set everything to work like Windows (not serious)"
+    fi
+}
+
 # Alt+Tab: pick ours when Tidewater first goes on the panel; after that it's
 # your choice (updates and rebuilds leave it alone).
 first_switcher=0
@@ -253,6 +264,7 @@ if [ "$installed" = 1 ] && [ "$REBUILD" = 0 ] && [ "$PANELS" = 1 ]; then
     fi
     # restart Plasma so it loads the new widget code
     bash ./restart-plasma.sh || warn "Plasma didn't restart cleanly; run bash ./restart-plasma.sh"
+    windows_like
     say "Done. (To rebuild the panel from scratch: ./install.sh --rebuild)"
     finish
 fi
@@ -462,6 +474,8 @@ if [ "$status_built" = 1 ] && have_status; then
 else
     warn "The status widget isn't on the panel, so Plasma's own network and volume icons stay in the tray."
 fi
+
+windows_like --panel
 
 say "Done! For Tidewater's settings: right-click the start button > Configure,"
 say "or right-click any Tidewater piece > Tidewater settings..."

@@ -108,6 +108,15 @@ asks you to type `delete` first. With the backups gone, this can't be undone.
   settings
 - **Alt+Tab** in the Windows 11 style: centered rows of window cards sized to
   each window; hover for X, Delete closes the selected one
+- **The Windows key** works like on Windows: Win+Up, Down, Left and Right snap,
+  maximize, restore and minimize, Win+M minimizes everything (Win+Shift+M
+  brings it back), Win+A opens quick settings, Win+N the calendar and
+  notifications
+- **Things Plasma does that Windows never does are off:** the hot corner, the
+  app icon bouncing at the cursor, the cursor growing when shaken or sticking
+  between monitors, typing on the desktop opening a search, right-clicking
+  Maximize stretching a window. Each is set once, never over a choice of your
+  own, and uninstalling puts it back (`windows-like/`)
 - **Settings:** one page for the whole panel, on every monitor. Right-click
   the start button > Configure, or right-click any Tidewater piece >
   Tidewater settings...

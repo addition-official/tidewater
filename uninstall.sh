@@ -200,6 +200,8 @@ if [ "$KEEP" = 0 ] && have kpackagetool6; then
     rm -rf "$HOME/.local/share/fonts/tidewater"
     # the shared settings module (never the backups next to it)
     rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/tidewater/qml"
+    # Plasma's and KWin's own ways are back (hot corner, Windows keys...)
+    if have python3; then python3 "$HERE/windows-like/windows-like.py" remove || warn "Could not put back every Plasma setting (not serious)"; fi
     # Plasma's own lines along the panel are back
     bash "$HERE/theme/panel-line.sh" remove || warn "Could not put back Plasma's panel lines (not serious)"
     have fc-cache && fc-cache -f >/dev/null 2>&1 || true
