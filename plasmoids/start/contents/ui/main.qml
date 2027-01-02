@@ -56,6 +56,7 @@ PlasmoidItem {
             else if (rest === "stats") root.stats = data;
             else if (rest === "media") root.media = data;
             else if (rest === "taskbar-pins") root.taskbarPins = data;
+            else if (rest.startsWith("gone ")) root.goneFiles = data;
             else if (rest.startsWith("files ")) {
                 // tag results with the query they were for, not whatever is typed now
                 if (q !== undefined) root.fileResults = { q: q, items: data };
@@ -113,7 +114,8 @@ PlasmoidItem {
     // "expanded", and leaning on that is deprecated in Qt 6 (and assigning to
     // it would only change that copy, not close the popup).
     onExpandedChanged: {
-        if (!root.expanded) { menuClosed(); return; }
+        if (!root.expanded) { closedAt = Date.now(); menuClosed(); return; }
+
         if (onScreen()) {
             // The panel not in place yet (see button.anchorOk): open the menu
             // once it is (the panel's window moving brings it, panelMoved), so
@@ -441,18 +443,26 @@ PlasmoidItem {
             if (wants("photos")) groups.push(pick(found.filter(x => isPicture(x.r)), alone ? 30 : 3));
         }
         if (!alone)
-            groups.push(pick(actions.map(a => entry(fit(a.name) >= 3 ? fit(a.name) : 0, act(a))), 6));
+            // (after everything else unless you typed all of it: Enter on "log"
+            // must not log you out; System Settings is there as an app already)
+            groups.push(pick(actions.filter(a => a.id !== "settings" || !apps.some(x => /systemsettings/i.test(x.id)))
+                .map(a => entry(fit(a.name) === 6 ? 5.5 : fit(a.name) >= 3 ? 0.5 : 0, act(a))), 6));
         // the best match of all goes first, whatever kind it is (an app before
         // a setting before a file when they fit equally well)
         let best = null;
         for (const g of groups)
-            if (g.length > 0 && (!best || g[0].s > best.s)) best = g[0];
+            // (a file comes in later than the rest: it never takes the place of
+            // a good match that is already there, just as you press Enter)
+            if (g.length > 0 && (!best || (g[0].s > best.s && !(g[0].r.kind === "file" && best.s >= 4)))) best = g[0];
         const out = best ? [best.r] : [];
         for (const g of groups)
             for (const x of g)
                 if (x !== best) out.push(x.r);
         return out;
     }
+    function resultKey(r) { return r ? r.kind + ":" + (r.id || r.url) : ""; }
+    // files for this search are still being looked for
+    function filesPending(text) { const q = text.trim(); return q.length > 1 && !q.startsWith(">") && fileResults.q !== q; }
     function isPicture(f) { return !f.folder && /\.(png|jpe?g|webp|gif|bmp|avif|heic|svg)$/i.test(f.name || ""); }
     // The rest of the best match's name, which the search boxes show after
     // what you typed ("fire" + "fox"), like Windows. "" if it starts otherwise.
@@ -495,6 +505,7 @@ PlasmoidItem {
         const out = [];
         const files = {};
         for (const h of searchHistory) {
+            if (goneFiles.indexOf(h.id) >= 0) continue;
             if (h.k === "app") {
                 const a = appsById[h.id];
                 if (a) out.push({ kind: "app", id: a.id, name: a.name, icon: a.icon });
@@ -509,6 +520,12 @@ PlasmoidItem {
         for (const f of recent)
             if (!files[f.url]) out.push({ kind: "file", url: f.url, name: f.name, icon: f.icon, folder: f.folder });
         return out;
+    }
+    // opened files that are no longer there (asked each time search opens)
+    property var goneFiles: []
+    function checkHistory() {
+        const urls = searchHistory.filter(h => h.k === "file").map(h => exec.q(h.id));
+        if (urls.length > 0) py("gone " + urls.join(" "));
     }
     // the x on a Recent entry
     function forgetSearch(item) {
@@ -659,7 +676,16 @@ PlasmoidItem {
     // The taskbar's search box comes here (see Settings.openStartSearch): open
     // the menu, which puts the cursor in its search field (StartMenu.reset).
     readonly property int screenIndex: Plasmoid.containment ? Plasmoid.containment.screen : -1
-    function openSearch() { root.expanded = true; }
+    // A second click on the search button closes it. (That click already closed
+    // the menu as it lost the keyboard: then it just stays closed.)
+    property bool bySearch: false
+    property double closedAt: 0
+    function openSearch() {
+        if (root.expanded && bySearch) { close(); return; }
+        if (bySearch && Date.now() - closedAt < 400) { bySearch = false; return; }
+        bySearch = true;
+        root.expanded = true;
+    }
     // The search, narrowed to one of the search panel's tabs
     // (all, apps, documents, settings, folders, photos).
     function searchIn(query, tab) { return search(query, fileResults, tab); }
@@ -723,6 +749,7 @@ PlasmoidItem {
             fallback: "start-here-kde-symbolic"
             onClicked: {
                 if (root.expanded) focusReturn.wanted();
+                root.bySearch = false;
                 root.expanded = !root.expanded;
             }
         }

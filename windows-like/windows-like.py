@@ -53,7 +53,8 @@ FREE = [
     ("plasmashell", "next activity", META | ord("A")),
 ]
 # the panel's widgets: quick settings, and the calendar with the notifications
-WIDGET_KEYS = {"tidewater.status": "Meta+A", "tidewater.clock": "Meta+N"}
+# and search
+WIDGET_KEYS = {"tidewater.status": "Meta+A", "tidewater.clock": "Meta+N", "tidewater.search": "Meta+S"}
 
 
 def run(*cmd):
@@ -197,9 +198,10 @@ def apply(panel):
     save(state)
     bus("org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "unloadEffect", "s", "shakecursor")
     reconfigure()
-    if panel or not state.get("widgets"):
+    # (by version: a key added later reaches panels that are already there)
+    if panel or state.get("widgets") != len(WIDGET_KEYS):
         free_widget_keys(False)
-        state["widgets"] = widget_keys()
+        state["widgets"] = len(WIDGET_KEYS) if widget_keys() else 0
     save(state)
 
 

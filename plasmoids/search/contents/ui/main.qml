@@ -16,7 +16,7 @@ import "../../../../../tidewater/qml"
 
 PlasmoidItem {
     id: root
-    preferredRepresentation: compactRepresentation
+    preferredRepresentation: fullRepresentation
     // Search turned off in Tidewater's settings: hidden from the panel
     // altogether (a widget with no size still gets the panel's gap on each
     // side). Set by hand, not bound: typing in the box changes the status too.
@@ -38,17 +38,23 @@ PlasmoidItem {
 
     Palette { id: design }
     Exec { id: exec }
-    fullRepresentation: Item {}
-    // The search box never opens as a Plasma popup: Plasma would mark it with
-    // its "open" line (in the highlight color) along the top of the panel.
-    // A key press on the widget (Space, Enter) can ask for that; refuse it.
-    activationTogglesExpanded: false
-    onExpandedChanged: if (expanded) expanded = false
+    // The search is the widget itself, never a Plasma popup: with a popup
+    // (even an empty one) Plasma opened it, and gave it the keyboard, whenever
+    // the widget was activated by a key.
     // no tooltip on the search box, like Windows (it would also sit over the
     // results while you type); the plain button keeps "Search"
     toolTipMainText: Settings.searchStyle === "bar" ? "" : "Search"
+    toolTipSubText: ""       // else Plasma shows the widget's description
+    // Win+S (windows-like/windows-like.py sets the key)
+    Connections {
+        target: Plasmoid
+        function onActivated() {
+            const c = root.fullRepresentationItem;
+            if (c) Qt.callLater(c.toggle);
+        }
+    }
 
-    compactRepresentation: Item {
+    fullRepresentation: Item {
         PanelPlace {}   // popups open at the right place (common/PanelPlace.qml)
         // Hidden in Tidewater's settings: no size and nothing drawn, so the
         // panel closes up around it (Plasma's own Remove still works too).
@@ -93,15 +99,21 @@ PlasmoidItem {
         readonly property var owner: Settings.searchOwner(Plasmoid.containment ? Plasmoid.containment.screen : -1)
         property string query: ""
         property int selected: 0
+        // the selected result itself: file results come in a little later and
+        // can move it, and Enter must still open the one you picked
+        property string picked: ""
+        function pick(i) { selected = i; picked = i > 0 && owner ? owner.resultKey(results[i]) : ""; }
+        onResultsChanged: selected = picked && owner ? Math.max(0, results.findIndex(r => owner.resultKey(r) === picked)) : 0
+        property bool showPanel: false   // a moment after typing starts (see startTyping)
         property bool typing: false      // between startTyping() and stopTyping()
         property string tab: "all"       // the panel's filter (common/SearchPanel.qml)
-        onTabChanged: selected = 0
+        onTabChanged: pick(0)
         readonly property var results: owner && query.trim().length > 0 ? owner.searchIn(query, tab) : []
         // before you type, the arrow keys go through the Recent list (-1: none)
         property int homeSel: -1
         function move(step) {
             if (query.trim().length > 0)
-                selected = Math.max(0, Math.min(results.length - 1, selected + step));
+                pick(Math.max(0, Math.min(results.length - 1, selected + step)));
             else
                 homeSel = Math.max(-1, Math.min(list.homeItems.length - 1, homeSel + step));
         }
@@ -116,15 +128,24 @@ PlasmoidItem {
             field.cursorPosition = t.length;
             field.forceActiveFocus();
         }
+        function toggle() {
+            if (!bar) open();
+            else if (typing) stopTyping(true);
+            else if (owner) startTyping();
+            else open();
+        }
         function startTyping() {
             homeSel = -1;
-            if (owner) { owner.py("apps"); owner.py("recent"); }     // anything new
+            if (owner) { owner.py("apps"); owner.py("recent"); owner.checkHistory(); }     // anything new
             resultsPopup.place();          // in place before it shows (no flash)
             Settings.searchStarted(searchBar.parent);  // a search box on another monitor stops
             typing = true;
             Plasmoid.status = PlasmaCore.Types.AcceptingInputStatus;
             field.forceActiveFocus();
             Qt.callLater(() => field.forceActiveFocus());   // after the panel takes the keyboard
+            // the keyboard first, then the panel: drawing it takes a moment,
+            // in which the first letters would go to the window behind
+            Qt.callLater(() => { showPanel = typing; });
         }
         // The box lets go of the keyboard: to the panel itself, not to Plasma's
         // wrapper around this widget (that would hand it straight back).
@@ -139,6 +160,7 @@ PlasmoidItem {
         // the old window on top of what you just clicked or opened.
         function stopTyping(goBack) {
             typing = false;
+            showPanel = false;
             tab = "all";
             field.text = "";
             dropFocus();
@@ -181,6 +203,8 @@ PlasmoidItem {
                     const p = mapToItem(searchBar, mouse.x, mouse.y);
                     if (!searchBar.contains(p))
                         searchBar.parent.stopTyping(false);
+                    else if (mouse.button === Qt.RightButton)
+                        return;     // Qt's own menu would take the keyboard and end the search
                     mouse.accepted = false;      // the press goes on to what is underneath
                 }
             }
@@ -218,6 +242,9 @@ PlasmoidItem {
                 anchors.rightMargin: Math.round(searchBar.height * 0.4)
                 anchors.verticalCenter: parent.verticalCenter
                 background: null
+                // off until you type: a right click on the box gets the panel's
+                // menu, not a text menu squeezed into the taskbar
+                enabled: searchBar.parent.typing
                 // Only takes the keyboard while you are searching. Plasma hands
                 // the keyboard to the first text box it finds in the panel
                 // (when the panel gets it, and when this widget lets go of it),
@@ -235,7 +262,7 @@ PlasmoidItem {
                 onTextChanged: {
                     const box = searchBar.parent;
                     box.query = text;
-                    box.selected = 0;
+                    box.pick(0);
                     box.homeSel = -1;
                     if (box.owner) box.owner.searchFiles(text);
                 }
@@ -248,6 +275,9 @@ PlasmoidItem {
                     if (!field.activeFocus && !resultsPopup.active && searchBar.parent.typing)
                         searchBar.parent.stopTyping(false);
                 })
+                // (Tab would move the keyboard out of the box and end the search)
+                Keys.onTabPressed: searchBar.parent.move(1)
+                Keys.onBacktabPressed: searchBar.parent.move(-1)
                 Keys.onDownPressed: searchBar.parent.move(1)
                 Keys.onUpPressed: searchBar.parent.move(-1)
                 Keys.onReturnPressed: searchBar.parent.enter()
@@ -280,7 +310,7 @@ PlasmoidItem {
                 enabled: !searchBar.parent.typing
                 hoverEnabled: true
                 cursorShape: Qt.IBeamCursor
-                onClicked: {
+                onPressed: {
                     if (searchBar.parent.owner) searchBar.parent.startTyping();
                     else searchBar.parent.open();     // no start button: KRunner
                 }
@@ -296,7 +326,7 @@ PlasmoidItem {
             flags: Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
             location: PlasmaCore.Types.Floating
             backgroundHints: PlasmaCore.Dialog.StandardBackground
-            visible: searchBar.visible && searchBar.parent.typing
+            visible: searchBar.visible && searchBar.parent.showPanel
             // The results never take the keyboard (Plasma gives this kind of
             // window no focus). If some window system did, hand it back.
             onActiveChanged: if (active) {

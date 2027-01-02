@@ -465,6 +465,17 @@ def recent(limit=20):
     return items[:limit]
 
 
+def gone(urls):
+    """Those of the files that are no longer there. Never asks a network drive."""
+    mounts = remote_mounts()
+    out = []
+    for u in urls:
+        path = urllib.parse.unquote(u[7:]) if u.startswith("file://") else ""
+        if path and not maybe_remote(path, mounts) and not os.path.exists(path):
+            out.append(u)
+    return out
+
+
 def reveal(url):
     """Show a file in its folder with it selected: the file manager's
     standard D-Bus call (org.freedesktop.FileManager1.ShowItems, which
@@ -742,6 +753,8 @@ def main():
         launch(arg)
     elif cmd == "action" and len(sys.argv) == 4 and valid_id(sys.argv[2]):
         launch_action(sys.argv[2], sys.argv[3])
+    elif cmd == "gone":
+        out(gone(sys.argv[2:]))
     elif cmd == "reveal":
         reveal(arg)
     elif cmd == "open":

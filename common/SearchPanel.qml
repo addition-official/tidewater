@@ -577,7 +577,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 glyph: "chevron_right"; fallback: "go-next"
                                 tint: panel.pal.text2
-                                onClicked: panel.box.selected = entry.index
+                                onClicked: panel.box.pick(entry.index)
                             }
                         }
                     }
@@ -586,7 +586,8 @@ Item {
                     visible: panel.box.results.length === 0
                     leftPadding: 5
                     topPadding: 12
-                    text: "No results found"
+                    // (files take a moment: not "no results" until they are in)
+                    text: panel.owner && panel.owner.filesPending(panel.box.query) ? "Searching..." : "No results found"
                     color: panel.pal.text2
                 }
             }
@@ -746,6 +747,7 @@ Item {
         function openFor(it, area, mouse) {
             const p = area.mapToItem(panel, mouse.x, mouse.y);
             item = it;
+            menuCol.forceLayout();       // its real height, before it is placed
             sheet.x = Math.max(8, Math.min(panel.width - sheet.width - 8, p.x));
             sheet.y = Math.max(8, Math.min(panel.height - sheet.height - 8, p.y));
         }

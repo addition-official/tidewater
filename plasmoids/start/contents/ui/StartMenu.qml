@@ -95,7 +95,11 @@ Item {
     property string query: ""
     property int selected: 0
     property string tab: "all"     // the search panel's filter
-    onTabChanged: selected = 0
+    onTabChanged: pick(0)
+    // see the same in the search box (plasmoids/search)
+    property string picked: ""
+    function pick(i) { selected = i; picked = i > 0 ? app.resultKey(results[i]) : ""; }
+    onResultsChanged: selected = picked ? Math.max(0, results.findIndex(r => app.resultKey(r) === picked)) : 0
     readonly property bool searching: query.trim().length > 0
     readonly property var results: app.searchIn(query, tab)
     // for the search panel (common/SearchPanel.qml), the same one the
@@ -118,7 +122,7 @@ Item {
         pinnedExpanded = false;
         closePanel();
         kbSection = "";
-        selected = 0;
+        pick(0);
         search.forceActiveFocus();
     }
     function focusSearch() { search.forceActiveFocus(); }
@@ -1095,14 +1099,14 @@ Item {
             onTextChanged: {
                 sm.kbSection = "";       // typing: back to searching
                 sm.query = text;
-                sm.selected = 0;
+                sm.pick(0);
                 sm.app.searchFiles(text);
             }
             // the new design's page, by keyboard (see kbSection); searching,
             // the results
             readonly property bool onPage: sm.modern && !sm.searching && sm.view === "home" && !sm.panelOpen
-            Keys.onTabPressed: event => { if (onPage) sm.kbTab(1); else event.accepted = false; }
-            Keys.onBacktabPressed: event => { if (onPage) sm.kbTab(-1); else event.accepted = false; }
+            Keys.onTabPressed: event => { if (onPage) sm.kbTab(1); else if (sm.searching) sm.pick(Math.min(sm.results.length - 1, sm.selected + 1)); else event.accepted = false; }
+            Keys.onBacktabPressed: event => { if (onPage) sm.kbTab(-1); else if (sm.searching) sm.pick(Math.max(0, sm.selected - 1)); else event.accepted = false; }
             Keys.onLeftPressed: event => { event.accepted = onPage && sm.kbMove(-1); }
             Keys.onRightPressed: event => {
                 if (ghost.visible) { sm.setQuery(text + ghost.text); event.accepted = true; }   // takes the completion
@@ -1120,11 +1124,11 @@ Item {
             }
             Keys.onDownPressed: {
                 if (onPage) { if (sm.kbSection === "") sm.kbTab(1); else sm.kbVertical(1); }
-                else sm.selected = Math.max(0, Math.min(sm.results.length - 1, sm.selected + 1));
+                else sm.pick(Math.max(0, Math.min(sm.results.length - 1, sm.selected + 1)));
             }
             Keys.onUpPressed: {
                 if (onPage) sm.kbVertical(-1);
-                else sm.selected = Math.max(0, sm.selected - 1);
+                else sm.pick(Math.max(0, sm.selected - 1));
             }
             Keys.onReturnPressed: { if (onPage) sm.kbOpen(); else sm.activate(sm.results[sm.selected]); }
             Keys.onEnterPressed: { if (onPage) sm.kbOpen(); else sm.activate(sm.results[sm.selected]); }

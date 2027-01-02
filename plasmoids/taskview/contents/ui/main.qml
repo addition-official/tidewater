@@ -32,7 +32,8 @@ PlasmoidItem {
     Palette { id: design }
     Exec { id: exec }
     fullRepresentation: Item {}
-    toolTipMainText: "Overview"
+    toolTipMainText: "Task view"
+    toolTipSubText: ""
 
     compactRepresentation: Item {
         PanelPlace {}   // popups open at the right place (common/PanelPlace.qml)
