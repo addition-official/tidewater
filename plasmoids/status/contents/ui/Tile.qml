@@ -28,6 +28,14 @@ Item {
     implicitHeight: button.height + 7 + labels.implicitHeight
     opacity: available ? 1 : 0.5
 
+    component FocusRing: Rectangle {
+        anchors.fill: parent
+        anchors.margins: -3
+        radius: 10
+        color: "transparent"
+        border.width: 2
+        border.color: tile.pal.text1
+    }
     Rectangle {
         id: button
         width: parent.width
@@ -44,6 +52,12 @@ Item {
             id: mainPart
             width: tile.hasPage ? parent.width - pagePart.width : parent.width
             height: parent.height
+            // by keyboard: Tab to it, Space or Enter
+            activeFocusOnTab: tile.available
+            Keys.onSpacePressed: tile.toggled()
+            Keys.onReturnPressed: tile.toggled()
+            Keys.onEnterPressed: tile.toggled()
+            FocusRing { visible: mainPart.activeFocus }
             Glyph {
                 anchors.centerIn: parent
                 name: tile.glyph
@@ -71,6 +85,11 @@ Item {
             anchors.right: parent.right
             width: 34
             height: parent.height
+            activeFocusOnTab: visible
+            Keys.onSpacePressed: tile.pageRequested()
+            Keys.onReturnPressed: tile.pageRequested()
+            Keys.onEnterPressed: tile.pageRequested()
+            FocusRing { visible: pagePart.activeFocus }
             Rectangle {
                 anchors.fill: parent
                 anchors.margins: 4

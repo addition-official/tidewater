@@ -42,7 +42,9 @@ onoff() {
     esac
 }
 
-prop() { busctl --user get-property "$@" 2>/dev/null; }
+# busctl waits 25 seconds for a program that doesn't answer; 2 is plenty.
+prop() { timeout 2 busctl --user get-property "$@" 2>/dev/null; }
+isbool() { [[ ${1-} == true || ${1-} == false ]]; }
 
 PD=org.kde.Solid.PowerManagement
 SB=/org/kde/ScreenBrightness
@@ -52,22 +54,18 @@ first_display() {
         | grep -o '"[A-Za-z0-9_]*"' | head -1 | tr -d '"'
 }
 
-status() {
-    local user full host up avatar
-    user=$(id -un)
-    full=$(getent passwd "$user" | cut -d: -f5 | cut -d, -f1)
-    [ -n "$full" ] || full=$user
-    host=$(uname -n)
-    up=$(cut -d. -f1 /proc/uptime)
-    avatar=""
-    for f in "$HOME/.face.icon" "$HOME/.face" "/var/lib/AccountsService/icons/$user"; do
-        [ -r "$f" ] && { avatar=$f; break; }
-    done
+# ---- status ------------------------------------------------------------------
+# Each part below prints one line of JSON with what it found, and nothing when
+# what it asked did not answer: the widget then keeps what it last knew. The
+# parts run side by side, and every program in them has its own time limit, so
+# one that hangs (right after sleep, say) holds up neither the others nor them.
 
-    # Network (NetworkManager)
-    local wifi_hw=0 wifi_on=0 wifi_blocked=0 ssid="" eth_hw=0 eth_on=0 eth_speed="" signal=0
+st_network() {
+    local wifi_hw=0 wifi_on=0 wifi_blocked=0 ssid="" eth_hw=0 eth_on=0 eth_speed="" signal=0 radio list
     if have nmcli; then
-        [ "$(nmcli -t -f WIFI radio 2>/dev/null)" = enabled ] && wifi_on=1
+        radio=$(timeout 1.5 nmcli -t -f WIFI radio 2>/dev/null); [ $? = 124 ] && return
+        list=$(timeout 1.5 nmcli -t -f TYPE,STATE,DEVICE,CONNECTION device 2>/dev/null); [ $? = 124 ] && return
+        [ "$radio" = enabled ] && wifi_on=1
         while IFS=: read -r type state dev conn; do
             # nmcli -t escapes ":" as "\:" and "\" as "\\"
             conn=${conn//\\\\/$'\001'}
@@ -90,10 +88,12 @@ status() {
                         fi
                     fi ;;
             esac
-        done < <(nmcli -t -f TYPE,STATE,DEVICE,CONNECTION device 2>/dev/null)
-        [ -n "$ssid" ] && signal=$(nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no 2>/dev/null | awk -F: '$1=="*"{print $2; exit}')
+        done <<<"$list"
+        if [ -n "$ssid" ]; then
+            list=$(timeout 1.5 nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no 2>/dev/null); [ $? = 124 ] && return
+            signal=$(awk -F: '$1=="*"{print $2; exit}' <<<"$list")
+        fi
     fi
-
     # The kernel knows about Wi-Fi hardware even while it's switched off, when
     # some drivers drop out of NetworkManager's device list. Look there too.
     for phy in /sys/class/ieee80211/*; do [ -e "$phy" ] && wifi_hw=1 && break; done
@@ -106,7 +106,12 @@ status() {
     done
     [ "$soft" = 1 ] && wifi_on=0
     [ "$hard" = 1 ] && { wifi_on=0; wifi_blocked=1; }
+    printf '{"wifiHw":%s,"wifiOn":%s,"ssid":%s,"signal":%s,"wifiBlocked":%s,"ethHw":%s,"ethOn":%s,"ethSpeed":%s}\n' \
+        "$(jb $wifi_hw)" "$(jb $wifi_on)" "$(js "$ssid")" "${signal:-0}" "$(jb $wifi_blocked)" \
+        "$(jb $eth_hw)" "$(jb $eth_on)" "$(js "$eth_speed")"
+}
 
+st_bluetooth() {
     # Bluetooth (BlueZ)
     local bt_hw=0 bt_on=0 bt_n=0 bt_ok=0 show
     if have bluetoothctl; then
@@ -121,48 +126,53 @@ status() {
 
     # The kernel lists Bluetooth adapters even when they're switched off or
     # bluetoothd isn't answering.
-    local hci
+    local hci rf
     for hci in /sys/class/bluetooth/hci*; do [ -e "$hci" ] && bt_hw=1 && break; done
     for rf in /sys/class/rfkill/rfkill*; do
         [ "$(cat "$rf/type" 2>/dev/null)" = bluetooth ] && bt_hw=1
     done
+    printf '{"btHw":%s,"btOn":%s,"btConnected":%s,"btOk":%s}\n' "$(jb $bt_hw)" "$(jb $bt_on)" "${bt_n:-0}" "$(jb $bt_ok)"
+}
 
-    # Audio (PipeWire)
-    local vol=-1 muted=0 mic_hw=0 mic_on=0 mic_name="" v
+st_mic() {
+    local mic_hw=0 mic_on=0 mic_name="" v
     if have wpctl; then
-        v=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null)
-        if [ -n "$v" ]; then
-            vol=$(awk '{printf "%d", $2*100+0.5}' <<<"$v")
-            [[ $v == *MUTED* ]] && muted=1
-        fi
-        v=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null)
+        v=$(timeout 2 wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null); [ $? = 124 ] && return
         if [ -n "$v" ]; then
             mic_hw=1
             [[ $v == *MUTED* ]] || mic_on=1
-            mic_name=$(wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null \
+            mic_name=$(timeout 2 wpctl inspect @DEFAULT_AUDIO_SOURCE@ 2>/dev/null \
                 | sed -n 's/.*node\.description = "\(.*\)"/\1/p' | head -1)
         fi
     fi
+    printf '{"micHw":%s,"micOn":%s,"micName":%s}\n' "$(jb $mic_hw)" "$(jb $mic_on)" "$(js "$mic_name")"
+}
 
-    # Brightness (powerdevil), laptop panels and DDC monitors alike
-    local bri=-1 d cur max
-    d=$(first_display)
+# Brightness (powerdevil), laptop panels and DDC monitors alike
+st_brightness() {
+    local bri=-1 d t cur max v
+    v=$(prop "$PD" "$SB" org.kde.ScreenBrightness DisplaysDBusNames); [ $? = 124 ] && return
+    d=$(grep -o '"[A-Za-z0-9_]*"' <<<"$v" | head -1 | tr -d '"')
     if [ -n "$d" ]; then
-        cur=$(prop "$PD" "$SB/$d" org.kde.ScreenBrightness.Display Brightness | awk '{print $2}')
-        max=$(prop "$PD" "$SB/$d" org.kde.ScreenBrightness.Display MaxBrightness | awk '{print $2}')
+        v=$(prop "$PD" "$SB/$d" org.kde.ScreenBrightness.Display Brightness MaxBrightness) || return
+        { read -r t cur; read -r t max; } <<<"$v"
         isnum "$cur" && isnum "$max" && [ "$max" -gt 0 ] && bri=$(( (cur * 100 + max / 2) / max ))
     fi
+    printf '{"bri":%s}\n' "$bri"
+}
 
-    # Night Light (KWin)
-    local nl_hw=0 nl_on=0 nl_inh=0 nl_run=0
-    [ "$(prop org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight available)" = "b true" ] && nl_hw=1
-    [ "$(prop org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight enabled)" = "b true" ] && nl_on=1
-    [ "$(prop org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight inhibited)" = "b true" ] && nl_inh=1
-    [ "$(prop org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight running)" = "b true" ] && nl_run=1
+st_nightlight() {
+    local v t hw on inh run
+    v=$(prop org.kde.KWin /org/kde/KWin/NightLight org.kde.KWin.NightLight available enabled inhibited running) || return
+    { read -r t hw; read -r t on; read -r t inh; read -r t run; } <<<"$v"
+    isbool "$hw" && isbool "$on" && isbool "$inh" && isbool "$run" || return
+    printf '{"nlHw":%s,"nlOn":%s,"nlInhibited":%s,"nlRunning":%s}\n' "$hw" "$on" "$inh" "$run"
+}
 
+st_dnd() {
     # Do not disturb (the same key Plasma's own notification applet writes)
     local dnd=0 until
-    until=$(kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until 2>/dev/null)
+    until=$(timeout 2 kreadconfig6 --file plasmanotifyrc --group DoNotDisturb --key Until 2>/dev/null); [ $? = 124 ] && return
     if [ -n "$until" ]; then
         local y mo dd h mi s
         IFS=, read -r y mo dd h mi s <<<"$until"
@@ -170,20 +180,14 @@ status() {
             dnd=1
         fi
     fi
+    printf '{"dnd":%s}\n' "$(jb $dnd)"
+}
 
-    printf '{'
-    printf '"user":%s,"fullName":%s,"host":%s,"uptime":%s,"avatar":%s,' \
-        "$(js "$user")" "$(js "$full")" "$(js "$host")" "${up:-0}" "$(js "$avatar")"
-    printf '"wifiHw":%s,"wifiOn":%s,"ssid":%s,"signal":%s,"wifiBlocked":%s,' "$(jb $wifi_hw)" "$(jb $wifi_on)" "$(js "$ssid")" "${signal:-0}" "$(jb $wifi_blocked)"
-    printf '"ethHw":%s,"ethOn":%s,"ethSpeed":%s,' "$(jb $eth_hw)" "$(jb $eth_on)" "$(js "$eth_speed")"
-    printf '"btHw":%s,"btOn":%s,"btConnected":%s,"btOk":%s,' "$(jb $bt_hw)" "$(jb $bt_on)" "${bt_n:-0}" "$(jb $bt_ok)"
-    printf '"vol":%s,"muted":%s,"micHw":%s,"micOn":%s,"micName":%s,' \
-        "$vol" "$(jb $muted)" "$(jb $mic_hw)" "$(jb $mic_on)" "$(js "$mic_name")"
-    printf '"bri":%s,' "$bri"
-    printf '"nlHw":%s,"nlOn":%s,"nlInhibited":%s,"nlRunning":%s,' \
-        "$(jb $nl_hw)" "$(jb $nl_on)" "$(jb $nl_inh)" "$(jb $nl_run)"
-    printf '"dnd":%s' "$(jb $dnd)"
-    printf '}\n'
+status() {
+    local part
+    # waits for all of them; each ends by itself within about 4 seconds
+    for part in network bluetooth mic brightness nightlight dnd; do "st_$part" & done
+    wait
 }
 
 cmd=${1:-status}
@@ -249,6 +253,11 @@ case $cmd in
         # flag 1 = don't flash Plasma's OSD while dragging our own slider
         busctl --user call "$PD" "$SB/$d" org.kde.ScreenBrightness.Display \
             SetBrightness iu $(( $1 * max / 100 )) 1 ;;
+    nightlight-on)
+        # never set up: all day, as on Windows; else the schedule you chose
+        [ -n "$(kreadconfig6 --file kwinrc --group NightColor --key Mode)" ] \
+            || kwriteconfig6 --file kwinrc --group NightColor --key Mode --notify Constant
+        kwriteconfig6 --file kwinrc --group NightColor --key Active --type bool --notify true ;;
     nightlight)
         busctl --user call org.kde.kglobalaccel /component/kwin \
             org.kde.kglobalaccel.Component invokeShortcut s "Toggle Night Color" ;;

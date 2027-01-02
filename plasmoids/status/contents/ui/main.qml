@@ -23,6 +23,16 @@ PlasmoidItem {
     // page, where all of Tidewater is set up (hidden without a start button).
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
+            text: "Sound settings"
+            icon.name: "audio-volume-high"
+            onTriggered: root.openPage("kcm_pulseaudio")
+        },
+        PlasmaCore.Action {
+            text: "Network settings"
+            icon.name: "network-wired"
+            onTriggered: root.openPage("kcm_networkmanagement")
+        },
+        PlasmaCore.Action {
             text: "Tidewater settings..."
             icon.name: "configure"
             visible: Settings.canOpen
@@ -74,7 +84,7 @@ PlasmoidItem {
 
     // Everything the helper reports. See helper.sh status.
     property var st: ({})
-    readonly property bool ready: st.user !== undefined
+    readonly property bool ready: Object.keys(st).length > 0
 
     readonly property string helper: {
         const u = Qt.resolvedUrl("../code/helper.sh").toString();
@@ -83,7 +93,7 @@ PlasmoidItem {
     function sh(args, repeat) { exec.run("bash " + exec.q(helper) + " " + args, repeat); }
     // With a time limit: if something it asks hangs (it can, right after sleep),
     // the next check still runs instead of everything staying frozen.
-    function refresh() { exec.run("timeout 5 bash " + exec.q(helper) + " status"); }
+    function refresh() { exec.run("timeout 8 bash " + exec.q(helper) + " status"); }
     function patch(obj) { root.st = Object.assign({}, root.st, obj); }
 
     // When you tap something, it changes on screen at once and *stays* changed
@@ -100,7 +110,7 @@ PlasmoidItem {
     function held(k) { return (root.holds[k] || 0) > Date.now(); }
     // Take values from the system, except ones we are still holding.
     function absorb(next) {
-        const merged = Object.assign({}, next);
+        const merged = Object.assign({}, root.st, next);
         for (const k in root.holds)
             if (held(k) && k in root.st) merged[k] = root.st[k];
         root.st = merged;
@@ -132,12 +142,16 @@ PlasmoidItem {
         id: exec
         onFinished: (cmd, out, code) => {
             if (cmd.endsWith(" status")) {
-                let next;
-                try { next = JSON.parse(out); }
-                catch (e) {
-                    // not the output itself: it holds user and network names
-                    console.warn("tidewater: could not read status (" + String(out).length + " characters): " + e.message);
-                    return;
+                // One line per part (network, Bluetooth...). A part that got no
+                // answer prints nothing: that part keeps what we last knew.
+                const next = {};
+                for (const line of String(out).split("\n")) {
+                    if (!line) continue;
+                    try { Object.assign(next, JSON.parse(line)); }
+                    catch (e) {
+                        // not the line itself: it can hold network names
+                        console.warn("tidewater: could not read one part of the status: " + e.message);
+                    }
                 }
                 root.absorb(next);
             } else {
@@ -193,7 +207,7 @@ PlasmoidItem {
     // the network name comes from the access point: show it as plain text
     toolTipTextFormat: Text.PlainText
     toolTipSubText: ready ? [st.ethOn ? "Ethernet" : (st.ssid || "No network"),
-                             "Volume " + (mutedNow ? "muted" : volNow + "%")].join(" · ") : ""
+                             volNow < 0 ? "No sound output" : "Volume " + (mutedNow ? "muted" : volNow + "%")].join(" · ") : ""
 
     // ---- In the panel ---------------------------------------------------------
     compactRepresentation: Item {
@@ -250,7 +264,7 @@ PlasmoidItem {
                     else root.expanded = !root.expanded;
                 }
                 // Touchpads send many small steps: add them up and change the
-                // volume by 5% for each full notch (120), starting over when
+                // volume by 2% for each full notch (120), like Windows, starting over when
                 // the direction changes.
                 property real wheelAcc: 0
                 onWheel: wheel => {
@@ -263,7 +277,7 @@ PlasmoidItem {
                     wheelAcc -= n * 120;
                     // above 100% (set elsewhere), scrolling up must not pull it down to 100
                     if (n > 0 && root.volNow >= 100) return;
-                    root.setVolume(root.volNow + 5 * n);
+                    root.setVolume(root.volNow + 2 * n);
                 }
             }
         }
@@ -313,6 +327,12 @@ PlasmoidItem {
             implicitHeight: 36
             radius: 6
             color: biArea.containsMouse ? design.tintHover : "transparent"
+            activeFocusOnTab: true
+            Keys.onSpacePressed: clicked()
+            Keys.onReturnPressed: clicked()
+            Keys.onEnterPressed: clicked()
+            border.width: activeFocus ? 2 : 0
+            border.color: design.text1
             Glyph {
                 anchors.centerIn: parent
                 name: bi.glyph; fallback: bi.fallback
@@ -455,7 +475,11 @@ PlasmoidItem {
                     subtitle: !root.st.nlHw ? "Unavailable" : root.nightState === "off" ? "Off"
                         : root.nightState === "suspended" ? "Paused" : root.nightState === "warm" ? "On" : "Daytime"
                     onToggled: {
-                        if (!root.st.nlOn) { root.openPage("kcm_nightlight"); return; }
+                        if (!root.st.nlOn) {
+                            root.hold({ nlOn: true, nlRunning: true, nlInhibited: false });
+                            root.sh("nightlight-on");
+                            return;
+                        }
                         root.hold({ nlInhibited: !root.st.nlInhibited });
                         root.sh("nightlight");
                     }

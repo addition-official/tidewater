@@ -20,6 +20,7 @@ PlasmoidItem {
     preferredRepresentation: compactRepresentation
     Plasmoid.backgroundHints: PlasmaCore.Types.NoBackground
     toolTipMainText: "Start"
+    toolTipSubText: ""
     Palette { id: design }
 
     // ---- data -------------------------------------------------------------------

@@ -96,7 +96,7 @@ Item {
             out.push({
                 id: history.data(idx, R.IdRole),
                 app: history.data(idx, R.ApplicationNameRole) || "System",
-                icon: history.data(idx, R.ApplicationIconNameRole) || "",
+                icon: history.data(idx, R.ApplicationIconNameRole) || history.data(idx, R.IconNameRole) || "",
                 summary: history.data(idx, Qt.DisplayRole) || "",
                 body: data.plainBody(history.data(idx, R.BodyRole)),
                 when: history.data(idx, R.CreatedRole),
@@ -116,7 +116,7 @@ Item {
         }
         return null;
     }
-    function invoke(id) { const idx = rowOf(id); if (idx) history.invokeDefaultAction(idx); }
+    function invoke(id) { const idx = rowOf(id); if (idx) history.invokeDefaultAction(idx, NotificationManager.Notifications.Close); }
     function dismiss(id) { const idx = rowOf(id); if (idx) history.close(idx); }
     function clearAll() {
         history.clear(NotificationManager.Notifications.ClearExpired);

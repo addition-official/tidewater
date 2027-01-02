@@ -35,6 +35,7 @@ PlasmoidItem {
     // over the show desktop corner the tooltip says what that does
     property bool cornerHovered: false
     toolTipMainText: cornerHovered ? "Show desktop" : (Settings.showPower ? "Power" : "")
+    toolTipSubText: ""
 
     compactRepresentation: Item {
         id: box

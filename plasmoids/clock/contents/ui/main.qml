@@ -23,12 +23,28 @@ PlasmoidItem {
     // page, where all of Tidewater is set up (hidden without a start button).
     Plasmoid.contextualActions: [
         PlasmaCore.Action {
+            text: "Adjust date and time"
+            icon.name: "preferences-system-time"
+            visible: Settings.canOpen
+            onTriggered: root.openPage("kcm_clock")
+        },
+        PlasmaCore.Action {
+            text: "Notification settings"
+            icon.name: "preferences-desktop-notification"
+            visible: Settings.canOpen
+            onTriggered: root.openPage("kcm_notifications")
+        },
+        PlasmaCore.Action {
             text: "Tidewater settings..."
             icon.name: "configure"
             visible: Settings.canOpen
             onTriggered: Settings.openSettings()
         }
     ]
+    function openPage(page) {
+        const o = Settings.searchOwner(Plasmoid.containment ? Plasmoid.containment.screen : -1);
+        if (o) o.launch(page + ".desktop");
+    }
     Palette {
         id: design
     }
@@ -80,7 +96,7 @@ PlasmoidItem {
     readonly property string systemFormat: hourMode === "24h" ? "HH:mm" : hourMode === "12h" ? "h:mm AP" : Qt.locale().timeFormat(Locale.ShortFormat)
     readonly property string timeFormat: Settings.showSeconds && root.systemFormat.indexOf("ss") < 0 ? root.systemFormat.replace("mm", "mm:ss") : root.systemFormat
 
-    toolTipMainText: Qt.formatDate(now, Qt.locale().dateFormat(Locale.LongFormat))
+    toolTipMainText: now.toLocaleDateString(Qt.locale(), Locale.LongFormat)
     toolTipSubText: notifs.quiet ? "Do not disturb is on"
         : notifs.unseen === 1 ? "1 new notification"
         : notifs.unseen > 1 ? notifs.unseen + " new notifications" : ""
@@ -145,7 +161,7 @@ PlasmoidItem {
                 Text {
                     id: time
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Qt.formatTime(root.now, root.timeFormat)
+                    text: root.now.toLocaleTimeString(Qt.locale(), root.timeFormat)
                     font.features: {
                         "tnum": 1
                     }   // equal-width digits: no wobble as seconds tick
@@ -158,7 +174,7 @@ PlasmoidItem {
                     id: date
                     visible: Settings.showDate
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: Qt.formatDate(root.now, Settings.dateFormat || "ddd d MMM")
+                    text: root.now.toLocaleDateString(Qt.locale(), Settings.dateFormat || "ddd d MMM")
                     font.family: design.font
                     font.pixelSize: 12
                     color: design.mut
@@ -345,9 +361,12 @@ PlasmoidItem {
         NotificationPanel {
             id: notesPanel
             notes: notifs
+            onOpened: root.expanded = false
             pal: design
             width: parent.width
+            maxListHeight: Math.max(120, Math.min(340, cal.room - 60 - col.implicitHeight - 21))
         }
+        readonly property real room: Plasmoid.containment ? Plasmoid.containment.availableScreenRect.height - 24 : 700
         Rectangle {
             id: notesDivider
             anchors.top: notesPanel.bottom
@@ -372,8 +391,8 @@ PlasmoidItem {
                 Layout.bottomMargin: 14
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: Qt.formatDate(root.now, "dddd") + ", "
-                    + Qt.formatDate(root.now, root.longDateFormat.replace(/,?\s*yyyy/, "").trim())
+                text: root.now.toLocaleDateString(Qt.locale(), "dddd") + ", "
+                    + root.now.toLocaleDateString(Qt.locale(), root.longDateFormat.replace(/,?\s*yyyy/, "").trim())
                 font.family: design.font
                 font.pixelSize: 14
                 font.weight: Font.DemiBold

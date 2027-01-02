@@ -13,6 +13,7 @@ Column {
     id: panel
     required property var notes     // NotificationData.qml
     required property var pal       // Palette.qml
+    signal opened()                 // a notification was clicked
     property int maxListHeight: 340
     property bool expanded: false   // "Show N more" was clicked
     readonly property int collapsedCount: 4
@@ -116,7 +117,7 @@ Column {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: card.modelData.hasDefault ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: if (card.modelData.hasDefault) panel.notes.invoke(card.modelData.id)
+                        onClicked: if (card.modelData.hasDefault) { panel.notes.invoke(card.modelData.id); panel.opened(); }
                     }
                     Column {
                         id: cardCol

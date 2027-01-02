@@ -34,6 +34,7 @@ PlasmoidItem {
     ]
     fullRepresentation: Item {}
     toolTipMainText: "Workspaces"
+    toolTipSubText: ""
 
     Palette { id: design }
     Exec { id: exec }

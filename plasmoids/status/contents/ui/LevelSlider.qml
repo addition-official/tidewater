@@ -23,6 +23,8 @@ Item {
         from: root.from
         to: root.to
         stepSize: 1
+        wheelEnabled: true
+        activeFocusOnTab: true
         onMoved: root.moved(value)
         background: Rectangle {
             x: slider.leftPadding
@@ -45,8 +47,8 @@ Item {
             height: 20
             radius: 10
             color: root.pal.dark ? "#3a3b42" : "#ffffff"
-            border.width: 1
-            border.color: root.pal.stroke
+            border.width: slider.visualFocus ? 2 : 1
+            border.color: slider.visualFocus ? root.pal.text1 : root.pal.stroke
             Rectangle {
                 anchors.centerIn: parent
                 width: slider.pressed ? 8 : slider.hovered ? 12 : 10
