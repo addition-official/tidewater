@@ -11,7 +11,9 @@ var P = "tidewater";
 // Out with the old panels (install.sh has already backed them up), but only on
 // the screens we are about to build on: other monitors keep their panels.
 panels().forEach(function (p) {
-    if (SCREENS === "all" || p.screen === 0) p.remove();
+    // (and every bar of Tidewater's own: "--primary" left monitor 2's there)
+    var ours = p.widgets().some(function (w) { return w.type.indexOf("tidewater.") === 0; });
+    if (SCREENS === "all" || p.screen === 0 || ours) p.remove();
 });
 
 // Plasma puts a script-made panel on whichever monitor KWin calls "active"

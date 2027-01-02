@@ -13,6 +13,14 @@ KWin and Plasma do many things by default that Windows doesn't. Check their
 side too, not only Tidewater's own code. Settings that turn such things off
 belong in `windows-like/windows-like.py`, which remembers the old values.
 
+## Testing
+
+Test on a real Plasma session, not only by reading the code, and always with
+several app windows open: most bugs the owner hit never showed on an empty
+desktop. Also check opening one popup while another is open, the keyboard,
+small screens, and opening things a few hundred times (a crash took about 30
+openings of Start; see `common/Exec.qml` for why it uses Maps).
+
 ## Only use main
 
 The owner wants all work on the `main` branch. This is their explicit

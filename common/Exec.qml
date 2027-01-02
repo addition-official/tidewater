@@ -9,8 +9,12 @@ QtObject {
     // cmd is always the command as it was passed to run() or start().
     signal finished(string cmd, string stdout, int code)
 
-    property var busy: ({})     // command -> how many runs of it are going
-    property var again: ({})    // command -> true when one more run is wanted
+    // Maps and Sets on purpose, here and for the names below: as plain objects
+    // ({}), whose keys come and go all the time, they crashed Qt's QML engine,
+    // and Plasma with it, after a few thousand runs (or some 30 openings of the
+    // start menu). Keep it that way.
+    property var busy: new Map()     // command -> how many runs of it are going
+    property var again: new Map()    // command -> true when one more run is wanted
 
     // ---- source names ----------------------------------------------
     // The engine keeps a finished source around for a moment and hands its old
@@ -27,11 +31,11 @@ QtObject {
     // use from its run until the engine has dropped it, so a reused name
     // always starts a fresh run.
     readonly property string tag: Math.random().toString(36).substring(2, 8)
-    property var used: ({})     // source name -> the DataSource that runs it
+    property var used: new Map()     // source name -> the DataSource that runs it
     function nameFor(cmd) {
         for (let n = 0; ; ++n) {
             const name = cmd + " #tw" + tag + "." + n;
-            if (!used[name])
+            if (!used.has(name))
                 return name;
         }
     }
@@ -46,13 +50,13 @@ QtObject {
             id: src
             engine: "executable"
             connectedSources: []
-            property var names: ({})    // every source name this one has heard of
+            property var names: new Set()    // every source name this one has heard of
             property int nameCount: 0
             property int mine: 0        // runs of this one that the engine still holds
             property bool retired: false
             function heard(name) {
-                if (!names[name]) {
-                    names[name] = true;
+                if (!names.has(name)) {
+                    names.add(name);
                     ++nameCount;
                 }
             }
@@ -63,8 +67,8 @@ QtObject {
             }
             onSourceRemoved: source => {
                 heard(source);
-                if (root.used[source] === src) {
-                    delete root.used[source];
+                if (root.used.get(source) === src) {
+                    root.used.delete(source);
                     --mine;
                 }
                 root.tidy(src);
@@ -86,17 +90,17 @@ QtObject {
     // (a quick double mute click) runs once more when the first has finished.
     // start(cmd): always runs at once (launching apps, opening files).
     function run(cmd, repeat, now) {
-        if (now || !(busy[cmd] > 0))
+        if (now || !(busy.get(cmd) > 0))
             start(cmd);
         else if (repeat)
-            again[cmd] = true;
+            again.set(cmd, true);
     }
     function start(cmd) {
         if (!ds)
             ds = maker.createObject(root);
-        busy[cmd] = (busy[cmd] || 0) + 1;
+        busy.set(cmd, (busy.get(cmd) || 0) + 1);
         const name = nameFor(cmd);
-        used[name] = ds;
+        used.set(name, ds);
         ++ds.mine;
         ds.connectSource(name);
     }
@@ -104,10 +108,10 @@ QtObject {
     function done(source, data) {
         const cut = source.lastIndexOf(" #tw");
         const cmd = cut >= 0 ? source.substring(0, cut) : source;
-        if (busy[cmd] > 1)
-            busy[cmd]--;
+        if (busy.get(cmd) > 1)
+            busy.set(cmd, busy.get(cmd) - 1);
         else
-            delete busy[cmd];
+            busy.delete(cmd);
         const code = data["exit code"];
         if (code !== 0) {
             const err = String(data["stderr"] || "").trim().substring(0, 200);
@@ -115,8 +119,8 @@ QtObject {
         }
         // start the wanted re-run first, so a handler that runs the same
         // command again is folded into it instead of running it twice
-        if (again[cmd] && !(busy[cmd] > 0)) {
-            delete again[cmd];
+        if (again.has(cmd) && !(busy.get(cmd) > 0)) {
+            again.delete(cmd);
             start(cmd);
         }
         finished(cmd, data["stdout"], code);

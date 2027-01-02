@@ -89,5 +89,6 @@ case "${1:-restart}" in
     stop) stop_plasma ;;
     start) start_plasma ;;
     # if Plasma won't stop, starting it again would do nothing: say so
-    *) stop_plasma || die "Plasma didn't stop, so it wasn't restarted."; start_plasma ;;
+    # (Ctrl+C in between must not leave you without a taskbar)
+    *) trap : INT HUP TERM; stop_plasma || die "Plasma didn't stop, so it wasn't restarted."; start_plasma ;;
 esac

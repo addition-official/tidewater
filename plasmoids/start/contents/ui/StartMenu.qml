@@ -15,6 +15,7 @@
 // search panel as the taskbar's box (common/SearchPanel.qml), 832 wide, with
 // this box on top, like Windows.
 import QtQuick
+import QtQuick.Window
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.extras as PlasmaExtras
@@ -30,7 +31,11 @@ Item {
 
     readonly property bool modern: Settings.startStyle !== "classic"
     implicitWidth: searching ? 832 : modern ? 800 : 640   // wider while searching, like Windows
-    implicitHeight: modern ? 780 : 700
+    // never taller than the space above the panel (small or scaled screens):
+    // the 12 px gaps and the popup's own edges stay free
+    readonly property var barWin: app.button ? app.button.Window.window : null
+    readonly property int room: Screen.height - (barWin ? barWin.height : 52) - 24 - 12
+    implicitHeight: Math.min(modern ? 780 : 700, Math.max(400, room))
 
     // float a little away from the panel and the screen edges, like Windows 11
     FloatingPopup {}
@@ -125,7 +130,7 @@ Item {
         pick(0);
         search.forceActiveFocus();
     }
-    function focusSearch() { search.forceActiveFocus(); }
+    function focusSearch() { homeList.toTop(); search.forceActiveFocus(); }
     function activate(item) {
         if (!item) return;
         app.openResult(item);
@@ -234,6 +239,7 @@ Item {
     property int kbIndex: 0
     function kbFocused(section, i) { return kbSection === section && kbIndex === i; }
     function kbList(section) {
+        if (section === "panel") return openFolderItem ? openFolderItem.apps : openCategoryApps;
         if (section === "pinned") return (app.pinnedItems || []).slice(0, pinnedExpanded ? 9999 : 2 * pinCols);
         if (section === "recent") return (app.recent || []).slice(0, 6);
         if (section === "all") return Settings.startView === "category" ? catList : allInOrder;
@@ -242,11 +248,34 @@ Item {
     function kbCols(section) {
         if (section === "pinned") return pinCols;
         if (section === "recent") return 3;
+        if (section === "panel") return 4;
         const v = Settings.startView;
         return v === "category" ? 4 : v === "grid" ? 7 : 1;
     }
+    // a folder or category opened (by keyboard: on its first app), and closed:
+    // back to where you were on the page
+    property string kbBefore: ""
+    property int kbBeforeIndex: 0
+    onPanelOpenChanged: {
+        if (panelOpen) {
+            kbBefore = kbSection;
+            kbBeforeIndex = kbIndex;
+            kbSection = kbSection === "" ? "" : "panel";
+            kbIndex = 0;
+        } else if (kbSection === "panel") {
+            kbSection = kbBefore;
+            kbIndex = kbBeforeIndex;
+        }
+    }
     readonly property var kbSections: ["pinned", "recent", "all"].filter(x => kbList(x).length > 0)
     function kbTab(step) {
+        if (panelOpen) {           // goes around inside it
+            const n = kbList("panel").length;
+            if (n === 0) return;
+            if (kbSection !== "panel") { kbSection = "panel"; kbIndex = step > 0 ? 0 : n - 1; }
+            else kbIndex = (kbIndex + step + n) % n;
+            return;
+        }
         const list = kbSections;
         if (!list.length) return;
         const i = list.indexOf(kbSection);
@@ -254,17 +283,36 @@ Item {
         kbIndex = 0;
         kbShow();
     }
-    function kbMove(step) {
+    function kbMove(step, rows) {
         if (kbSection === "") return false;
         const n = kbList(kbSection).length;
-        kbIndex = Math.max(0, Math.min(n - 1, kbIndex + step));
+        // up or down past the last row: the next part of the page
+        const to = kbIndex + step;
+        if (rows && kbSection !== "panel" && (to < 0 || to >= n)) {
+            const cols = Math.abs(step);
+            if (to >= n && Math.floor(kbIndex / cols) < Math.floor((n - 1) / cols)) {
+                kbIndex = n - 1;        // a shorter last row
+            } else {
+                const at = kbSections.indexOf(kbSection) + (to < 0 ? -1 : 1);
+                if (at < 0 || at >= kbSections.length) return true;
+                const col = kbIndex % cols;
+                kbSection = kbSections[at];
+                const m = kbList(kbSection).length, c = kbCols(kbSection);
+                kbIndex = to < 0 ? Math.min(m - 1, Math.floor((m - 1) / c) * c + Math.min(col, c - 1)) : Math.min(m - 1, col, c - 1);
+            }
+            kbShow();
+            return true;
+        }
+        kbIndex = Math.max(0, Math.min(n - 1, to));
         kbShow();
         return true;
     }
     function kbOpen() {
         const it = kbList(kbSection)[kbIndex];
         if (!it) return false;
-        if (kbSection === "pinned") {
+        if (kbSection === "panel") {
+            app.launch(it.id);
+        } else if (kbSection === "pinned") {
             if (it.kind === "folder") { openCategory = ""; openFolder = kbIndex; }
             else app.launch(it.id);
         } else if (kbSection === "recent") {
@@ -289,7 +337,7 @@ Item {
             kbShow();
             return true;
         }
-        return kbMove(dir * kbCols(kbSection));
+        return kbMove(dir * kbCols(kbSection), true);
     }
     // scroll the page so the focused item shows
     function kbShow() {
@@ -1053,6 +1101,29 @@ Item {
         }
     }
 
+    PlasmaExtras.Menu {
+        id: userMenu
+        PlasmaExtras.MenuItem { text: "Lock"; icon: "system-lock-screen"; onClicked: sm.app.session("lock") }
+        PlasmaExtras.MenuItem { text: "Sign out"; icon: "system-log-out"; onClicked: sm.app.session("logout") }
+    }
+    PlasmaExtras.Menu {
+        id: powerMenu
+        placement: PlasmaExtras.Menu.TopPosedLeftAlignedPopup
+        PlasmaExtras.MenuItem { text: "Lock"; icon: "system-lock-screen"; onClicked: sm.app.session("lock") }
+        PlasmaExtras.MenuItem { text: "Sleep"; icon: "system-suspend"; onClicked: sm.app.session("sleep") }
+        PlasmaExtras.MenuItem { text: "Shut down"; icon: "system-shutdown"; onClicked: sm.app.session("shutdown") }
+        PlasmaExtras.MenuItem { text: "Restart"; icon: "system-reboot"; onClicked: sm.app.session("restart") }
+    }
+    PlasmaExtras.Menu {
+        id: blankMenu
+        PlasmaExtras.MenuItem { text: "Start settings"; icon: "configure"; onClicked: { sm.app.openSettingsPage(); } }
+    }
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.RightButton
+        onClicked: mouse => { blankMenu.visualParent = sm; blankMenu.open(mouse.x, mouse.y); }
+    }
+
     // ---- search box ---------------------------------------------------------------
 
     Rectangle {
@@ -1104,7 +1175,7 @@ Item {
             }
             // the new design's page, by keyboard (see kbSection); searching,
             // the results
-            readonly property bool onPage: sm.modern && !sm.searching && sm.view === "home" && !sm.panelOpen
+            readonly property bool onPage: sm.modern && !sm.searching && sm.view === "home"
             Keys.onTabPressed: event => { if (onPage) sm.kbTab(1); else if (sm.searching) sm.pick(Math.min(sm.results.length - 1, sm.selected + 1)); else event.accepted = false; }
             Keys.onBacktabPressed: event => { if (onPage) sm.kbTab(-1); else if (sm.searching) sm.pick(Math.max(0, sm.selected - 1)); else event.accepted = false; }
             Keys.onLeftPressed: event => { event.accepted = onPage && sm.kbMove(-1); }
@@ -1180,7 +1251,22 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             cacheBuffer: 600
+            // The page is rebuilt when a pin, a recent file or the view
+            // changes: stay where it was scrolled to. Opening starts on top.
+            property real keepY: 0
             model: visible ? sm.homeRows : []
+            function toTop() { keepY = 0; positionViewAtBeginning(); }
+            onContentYChanged: if (!restoring && count > 0 && !rebuilt) keepY = contentY - originY
+            property bool restoring: false
+            property bool rebuilt: false
+            onModelChanged: { rebuilt = true; Qt.callLater(restore); }
+            function restore() {
+                restoring = true;
+                forceLayout();
+                contentY = originY + Math.max(0, Math.min(keepY, contentHeight - height));
+                restoring = false;
+                rebuilt = false;
+            }
             QQC2.ScrollBar.vertical: ThinScrollBar { tint: sm.pal.text2 }
             Connections {
                 target: sm
@@ -1372,6 +1458,7 @@ Item {
             // a click anywhere else closes it
             visible: catPanel.visible
             anchors.fill: parent
+            hoverEnabled: true
             onClicked: sm.closePanel()
         }
         Rectangle {
@@ -1385,7 +1472,7 @@ Item {
             color: sm.pal.dark ? "#2b2c32" : "#f7f7f9"
             border.width: 1
             border.color: sm.pal.stroke
-            MouseArea { anchors.fill: parent }   // clicks inside stay inside
+            MouseArea { anchors.fill: parent; hoverEnabled: true }   // clicks inside stay inside
             Label {
                 visible: !sm.openFolderItem
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -1464,7 +1551,7 @@ Item {
                     columns: 4
                     Repeater {
                         model: sm.openFolderItem ? sm.openFolderItem.apps : sm.openCategoryApps
-                        AppTile { width: 104; folderKey: sm.openFolderItem ? sm.openFolderItem.key : "" }
+                        AppTile { required property int index; width: 104; kbAs: "panel"; kbAt: index; folderKey: sm.openFolderItem ? sm.openFolderItem.key : "" }
                     }
                 }
             }
@@ -1824,9 +1911,9 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: sm.app.stats.fullName || sm.app.stats.user || ""
             }
+            TapHandler { onTapped: { userMenu.visualParent = footer; userMenu.open(sm.pad, 0); } }
         }
-        // Power: the same shut down / restart / log out screen as the panel's
-        // power button (can be hidden in Tidewater's settings)
+        // Power: a small menu like Windows' (can be hidden in Tidewater's settings)
         Rectangle {
             visible: Settings.showMenuPower
             anchors.right: parent.right
@@ -1848,7 +1935,7 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: sm.app.session("power")
+                onClicked: { powerMenu.visualParent = powerArea; powerMenu.open(0, 0); }
             }
             QQC2.ToolTip.visible: powerArea.containsMouse
             QQC2.ToolTip.text: "Power"

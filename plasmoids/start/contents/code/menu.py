@@ -248,7 +248,7 @@ def apps():
                 "name": name,
                 "generic": localized(e, "GenericName"),
                 "comment": localized(e, "Comment"),
-                "icon": e.get("Icon", "application-x-executable"),
+                "icon": app_icon(e),
                 "categories": e.get("Categories", ""),
                 "keywords": localized(e, "Keywords"),
                 "actions": app_actions(e),
@@ -260,6 +260,12 @@ def apps():
             })
     result.sort(key=lambda a: a["name"].lower())
     return result
+
+
+def app_icon(e):
+    """Its icon; the plain one if that is a picture file that is gone."""
+    icon = e.get("Icon") or "application-x-executable"
+    return "application-x-executable" if os.path.isabs(icon) and not os.path.isfile(icon) else icon
 
 
 def exec_binary(line):

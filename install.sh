@@ -257,6 +257,14 @@ first_switcher=0
 if [ "$installed" = 1 ] && [ "$REBUILD" = 0 ] && [ "$PANELS" = 1 ]; then
     say "Tidewater is already on your panel, so only the widgets were updated."
     say "Your panel, settings, pinned apps and colors are unchanged."
+    # A Tidewater color scheme in use: this version of it. (Applying the one in
+    # use does nothing, so step off it first.)
+    case "$cur_scheme" in Tidewater*)
+        mkdir -p "$HOME/.local/share/color-schemes"
+        cp colors/*.colors "$HOME/.local/share/color-schemes/"
+        plasma-apply-colorscheme BreezeClassic >/dev/null 2>&1 || true
+        plasma-apply-colorscheme "$cur_scheme" >/dev/null 2>&1 || true ;;
+    esac
     if have_status; then
         bash ./tidy-tray.sh || warn "Could not tidy the tray (not serious)"
     else
@@ -295,6 +303,8 @@ fi
 if [ "$apply_scheme" = 0 ]; then
     say "Kept your color scheme${cur_scheme:+ ($cur_scheme)}. For Tidewater's: ./install.sh --light or --dark"
 elif have plasma-apply-colorscheme; then
+    # (the one in use again does nothing: step off it, to load this version)
+    case "$cur_scheme" in Tidewater*) plasma-apply-colorscheme BreezeClassic >/dev/null 2>&1 || true ;; esac
     if [ "$MODE" = dark ]; then plasma-apply-colorscheme TidewaterDark >/dev/null 2>&1 || true
     else plasma-apply-colorscheme TidewaterLight >/dev/null 2>&1 || true; fi
     say "Applied the $MODE color scheme"
@@ -400,6 +410,11 @@ for line in lines:
         elif cur[1] == "[Configuration][General]":
             keep.setdefault(cur[0], {})[k] = v
 out = {}
+# With a bar on each monitor: the start widget saved last comes first.
+def rev(aid):
+    r = keep.get(aid, {}).get("settingsRev", "")
+    return int(r) if r.isdigit() else 0
+order.sort(key=lambda a: -rev(a))
 for aid in order:                          # first panel's widget wins, whole
     plugin = plugin_of[aid]
     if plugin not in wanted or plugin in out:
@@ -445,7 +460,7 @@ script="var KEEP = ${KEEP:-{\}};
 var PREV_STYLE = \"$PREV_STYLE\";
 $script"
 status_built=1
-if out=$(busctl --user call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$script" 2>&1); then
+if out=$(busctl --user --timeout=120 call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$script" 2>&1); then
     say "Built the $STYLE panel"
     # Remembered for the next --rebuild.
     printf 'STYLE=%s\nSCREENS=%s\n' "$STYLE" "$SCREENS" > "$LAYOUT"

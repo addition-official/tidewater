@@ -23,6 +23,30 @@ PlasmoidItem {
     toolTipSubText: ""
     Palette { id: design }
 
+    // ---- right-click on the Start button: Windows' own menu there (Win+X) ------
+    // (Plasma adds its "Configure..." and panel entries below these)
+    function firstApp(ids) { return ids.find(id => !!appsById[id]) || ""; }
+    readonly property string terminalApp: firstApp(["org.kde.konsole.desktop", "org.gnome.Ptyxis.desktop", "org.gnome.Terminal.desktop",
+        "kitty.desktop", "Alacritty.desktop", "xterm.desktop"])
+    readonly property string monitorApp: firstApp(["org.kde.plasma-systemmonitor.desktop", "org.gnome.SystemMonitor.desktop"])
+    readonly property string storeApp: firstApp(["org.kde.discover.desktop", "snap-store_snap-store.desktop", "org.gnome.Software.desktop"])
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action { text: "Installed apps"; icon.name: "applications-all"; visible: root.storeApp !== ""; onTriggered: root.launch(root.storeApp) },
+        PlasmaCore.Action { text: "Power options"; icon.name: "preferences-system-power-management"; onTriggered: root.launch("kcm_powerdevilprofilesconfig.desktop") },
+        PlasmaCore.Action { text: "Network connections"; icon.name: "network-wired"; onTriggered: root.launch("kcm_networkmanagement.desktop") },
+        PlasmaCore.Action { isSeparator: true },
+        PlasmaCore.Action { text: "Terminal"; icon.name: "utilities-terminal"; visible: root.terminalApp !== ""; onTriggered: root.launch(root.terminalApp) },
+        PlasmaCore.Action { text: "Task Manager"; icon.name: "utilities-system-monitor"; visible: root.monitorApp !== ""; onTriggered: root.launch(root.monitorApp) },
+        PlasmaCore.Action { text: "Settings"; icon.name: "configure"; onTriggered: root.session("settings") },
+        // (your home folder: this widget is installed inside it)
+        PlasmaCore.Action { text: "File Explorer"; icon.name: "system-file-manager"; onTriggered: root.openUrl("file://" + root.helper.split("/.local/share/")[0]) },
+        PlasmaCore.Action { text: "Run"; icon.name: "system-run"; onTriggered: exec.start("busctl --user call org.kde.krunner /App org.kde.krunner.App display") },
+        PlasmaCore.Action { isSeparator: true },
+        PlasmaCore.Action { text: "Shut down or sign out"; icon.name: "system-shutdown"; onTriggered: root.session("power") },
+        PlasmaCore.Action { text: "Desktop"; icon.name: "user-desktop"; onTriggered: exec.start("busctl --user call org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component invokeShortcut s 'Show Desktop'") },
+        PlasmaCore.Action { isSeparator: true }
+    ]
+
     // ---- data -------------------------------------------------------------------
     property var apps: []
     property var settingsPages: []    // System Settings pages, for search
@@ -47,8 +71,8 @@ PlasmoidItem {
             if (!cmd.startsWith(root.base)) return;
             const rest = cmd.substring(root.base.length);
             // the query this files search was for (dropped even if the output is bad)
-            const q = root.filesQuery[cmd];
-            delete root.filesQuery[cmd];
+            const q = root.filesQuery.get(cmd);
+            root.filesQuery.delete(cmd);
             let data = null;
             try { data = JSON.parse(out); } catch (e) { return; }
             if (rest === "apps") root.apps = data;
@@ -201,7 +225,7 @@ PlasmoidItem {
     Timer { id: mediaSettle; interval: 400; onTriggered: root.py("media") }
 
     property string pendingFiles: ""
-    property var filesQuery: ({})     // command -> the query it searched for
+    property var filesQuery: new Map()     // command -> the query it searched for
     function searchFiles(q) {
         pendingFiles = q.trim();
         filesDebounce.restart();
@@ -212,7 +236,7 @@ PlasmoidItem {
         onTriggered: {
             if (root.pendingFiles.length > 1 && !root.pendingFiles.startsWith(">")) {
                 const cmd = root.base + "files " + exec.q(root.pendingFiles);
-                root.filesQuery[cmd] = root.pendingFiles;
+                root.filesQuery.set(cmd, root.pendingFiles);
                 exec.run(cmd);
             } else {
                 root.fileResults = { q: root.pendingFiles, items: [] };

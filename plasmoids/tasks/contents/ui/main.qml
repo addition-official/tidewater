@@ -269,10 +269,7 @@ PlasmoidItem {
     function clearBadge(keys) {
         if (!keys.some(k => k && badges[k]))
             return;
-        const next = Object.assign({}, badges);
-        for (const k of keys)
-            delete next[k];
-        badges = next;
+        badges = Object.fromEntries(Object.entries(badges).filter(e => keys.indexOf(e[0]) < 0));
     }
     property double watchStarted: 0
     function watch() {
@@ -463,12 +460,12 @@ PlasmoidItem {
         const sig = l => JSON.stringify(l.map(w => [w.winId, w.minimized]));
         if (sig(list) !== sig(previewWindows))
             previewWindows = list;
-        const titles = {};
+        const titles = new Map();
         for (const w of list)
-            titles[w.winId] = w.title;
+            titles.set(w.winId, w.title);
         previewTitles = titles;
     }
-    property var previewTitles: ({})
+    property var previewTitles: new Map()
     function pickWin(winId) {
         activateWin(winId);
         preview.visible = false;
@@ -676,7 +673,7 @@ PlasmoidItem {
                                 x: 8
                                 width: 176
                                 elide: Text.ElideRight
-                                text: root.previewTitles[cell.modelData.winId] || cell.modelData.title
+                                text: root.previewTitles.get(cell.modelData.winId) || cell.modelData.title
                                 textFormat: Text.PlainText   // app/web-supplied text: never render it as HTML
                                 font.family: design.font
                                 font.pixelSize: 12
@@ -749,7 +746,7 @@ PlasmoidItem {
                             width: parent.width - 48
                             anchors.verticalCenter: parent.verticalCenter
                             elide: Text.ElideRight
-                            text: root.previewTitles[line.modelData.winId] || line.modelData.title
+                            text: root.previewTitles.get(line.modelData.winId) || line.modelData.title
                             textFormat: Text.PlainText
                             font.family: design.font
                             font.pixelSize: 13

@@ -147,7 +147,7 @@ fi
 purge_rm() {
     local p=$1
     case "$p" in
-        /*/tidewater|/*/tidewater.*|/*/tidewater-*|/*/TidewaterLight.colors|/*/TidewaterDark.colors) ;;
+        /*/tidewater|/*/tidewaterrc|/*/tidewater.*|/*/tidewater-*|/*/TidewaterLight.colors|/*/TidewaterDark.colors) ;;
         /*/plasmashell/qmlcache) ;;
         *) warn "Not deleting '$p'"; return 0 ;;
     esac
@@ -165,9 +165,9 @@ purge_rm() {
 say "Stopping Plasma's shell for a moment"
 # Plasma writes its settings when it quits: restoring under a running Plasma
 # would be overwritten, so don't go on unless it really stopped.
-bash "$HERE/restart-plasma.sh" stop || die "Could not stop Plasma, so nothing was changed. Try again, or log out and in first."
 # From here on, whatever happens, Plasma comes back up.
 trap 'bash "$HERE/restart-plasma.sh" start >/dev/null 2>&1 || true' EXIT
+bash "$HERE/restart-plasma.sh" stop || die "Could not stop Plasma, so nothing was changed. Try again, or log out and in first."
 sleep 1
 
 # Save the setup as it is now, so this uninstall can be undone too.

@@ -100,8 +100,11 @@ KCM.SimpleKCM {
         // Plasma writes every cfg_ value back on Apply, pins included: take the
         // pins as they are right now, so pinning from the start menu while this
         // window is open isn't undone.
-        if (typeof plasmoid !== "undefined" && plasmoid && plasmoid.configuration)
+        if (typeof plasmoid !== "undefined" && plasmoid && plasmoid.configuration) {
             cfg_pinned = plasmoid.configuration.pinned;
+            cfg_startView = plasmoid.configuration.startView;
+            cfg_searchRecent = plasmoid.configuration.searchRecent;
+        }
         if (edited)
             cfg_settingsRev = root_nextRev();
         edited = false;
