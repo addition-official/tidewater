@@ -162,6 +162,7 @@ PlasmoidItem {
     // the search is cleared before the menu hides, so Plasma keeps its normal
     // size (not the wider searching one) for the next open
     function close() {
+        focusReturn.wanted();
         if (fullRepresentationItem && fullRepresentationItem.reset) fullRepresentationItem.reset();
         root.expanded = false;
     }
@@ -183,11 +184,15 @@ PlasmoidItem {
     FocusReturn { id: focusReturn }
     property alias handingOff: focusReturn.handingOff
     function rememberFocus() { focusReturn.remember(); }
-    function menuClosed() {
-        // the menu still had the keyboard: closed by Escape, the Start button
-        // or the Meta key, not by a click on another window or the desktop
-        const full = root.fullRepresentationItem;
-        focusReturn.closed(!!full && !!full.Window.window && full.Window.window.active);
+    function menuClosed() { focusReturn.closed(); }
+    // the Meta key (Plasma toggles the menu itself, before or after this)
+    Connections {
+        target: Plasmoid
+        function onActivated() { Qt.callLater(() => { if (!root.expanded) focusReturn.wanted(); }); }
+    }
+    Connections {
+        target: Settings
+        function onSearchStarted(box) { focusReturn.cancel(); }
     }
     function mediaCmd(m) { pyNow("media-cmd " + exec.q(m)); mediaSettle.restart(); }
     Timer { id: mediaSettle; interval: 400; onTriggered: root.py("media") }
@@ -716,7 +721,10 @@ PlasmoidItem {
             // theme icons follow the button's colors; pictures are shown as they are
             imageTinted: !Settings.isFile(Settings.startIcon)
             fallback: "start-here-kde-symbolic"
-            onClicked: root.expanded = !root.expanded
+            onClicked: {
+                if (root.expanded) focusReturn.wanted();
+                root.expanded = !root.expanded;
+            }
         }
     }
 
