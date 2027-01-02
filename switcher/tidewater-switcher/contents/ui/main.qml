@@ -57,6 +57,156 @@ KWin.TabBoxSwitcher {
     readonly property color cardHover: dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(1, 1, 1, 0.85)
     readonly property color hairline: Qt.rgba(tabBox.ink.r, tabBox.ink.g, tabBox.ink.b, dark ? 0.12 : 0.10)
 
+    // ---- the mouse wheel does nothing, as in Windows ---------------------------
+    // KWin moves the selection on a wheel turn itself, before this file hears of
+    // it, and it looks the same from here as its own handling of Tab. Keys KWin
+    // has no use for, though, are passed on to this popup. So while the popup is
+    // open, KWin is told (in its memory only) that its "Walk Through Windows"
+    // actions have other shortcuts: Tab then arrives here as an ordinary key (see
+    // tab()), and a change of selection that didn't come from here is the wheel,
+    // and is undone.
+    //
+    // How: KWin looks those four actions up by name alone, and takes note when the
+    // shortcut of any action with that name turns out to differ from the one asked
+    // for. takeTab() registers namesakes under Tidewater's own name; giveTabBack()
+    // registers them under KWin's, which has it note the real shortcuts again. The
+    // real shortcuts are never changed, and whenever the popup is closed KWin is
+    // exactly as it came, so Alt+Tab opens even if none of this works.
+    readonly property var walkNames: ["Walk Through Windows", "Walk Through Windows (Reverse)",
+        "Walk Through Windows of Current Application", "Walk Through Windows of Current Application (Reverse)"]
+    readonly property string app: "tidewater-alttab"
+    property bool registered: false
+    property bool tabIsOurs: false
+    // Only undo KWin's changes where this is known to work: the KWin versions it
+    // was tested with, or once a Tab has really arrived here.
+    property bool trusted: /^6\.6\./.test(Qt.application.version)
+    // These must never be destroyed: that would switch off the shortcuts named the
+    // same under the program's current name, KWin's own. They go when KWin does.
+    readonly property Component namesake: Component { KWin.ShortcutHandler {} }
+
+    // So each opening leaves a few small objects behind for good. A limit, far
+    // above a day's use, so that can never add up: past it, until the next login,
+    // the wheel works KWin's way again.
+    property int taken: 0
+    readonly property int maxTaken: 1500
+
+    function takeTab() {
+        if (tabBox.tabIsOurs || ++tabBox.taken > tabBox.maxTaken)
+            return;
+        const a = Qt.application, name = a.name, title = a.displayName;
+        try {
+            a.name = tabBox.app;
+            a.displayName = "Tidewater Alt+Tab";
+            tabBox.walkNames.forEach((n, i) => {
+                // The first time, so that the next one differs from what is saved.
+                if (!tabBox.registered)
+                    tabBox.namesake.createObject(tabBox, { name: n, text: n, sequence: "Meta+Ctrl+Alt+Shift+F" + (28 + i) });
+                tabBox.namesake.createObject(tabBox, { name: n, text: n, sequence: "Meta+Ctrl+Alt+Shift+F35" });
+            });
+            tabBox.registered = true;
+            tabBox.tabIsOurs = true;
+        } catch (e) {
+            console.warn("tidewater: Alt+Tab keeps KWin's own Tab handling:", e);
+        } finally {
+            a.name = name;
+            a.displayName = title;
+        }
+        if (!tabBox.tabIsOurs)
+            tabBox.giveTabBack();
+    }
+    function giveTabBack() {
+        tabBox.tabIsOurs = false;
+        // ("&" as the text leaves the action's own text alone.)
+        for (const n of tabBox.walkNames)
+            tabBox.namesake.createObject(tabBox, { name: n, text: "&", sequence: "Meta+Ctrl+Alt+Shift+F35" });
+    }
+
+    // ---- the selection ---------------------------------------------------------
+    property int chosen: 0
+    property var chosenId: undefined
+    // ClientModel's WIdRole
+    function idAt(i) { return tabBox.model.data(tabBox.model.index(i, 0), Qt.UserRole + 5); }
+    function choose(i) {
+        tabBox.chosen = i;
+        tabBox.chosenId = tabBox.idAt(i);
+        tabBox.currentIndex = i;
+    }
+    onCurrentIndexChanged: {
+        if (tabBox.currentIndex === tabBox.chosen)
+            return;
+        if (tabBox.tabIsOurs && tabBox.trusted && tabBox.chosen < tabBox.model.rowCount())
+            tabBox.currentIndex = tabBox.chosen;
+        else
+            tabBox.choose(tabBox.currentIndex);
+    }
+    onAboutToShow: {
+        tabBox.chosenId = undefined;
+        tabBox.choose(tabBox.currentIndex);
+        tabBox.lastTab = Date.now() - 90;   // KWin's delay before it shows the popup
+        tabBox.wrappedFrom = -1;
+        tabBox.takeTab();
+    }
+    onAboutToHide: {
+        wrapLater.stop();
+        if (tabBox.tabIsOurs)
+            tabBox.giveTabBack();
+    }
+    // A window closed or opened: stay on the same window. If that was the one that
+    // closed, its place goes to the next, or to the last one.
+    readonly property Connections listWatch: Connections {
+        target: tabBox.model
+        enabled: tabBox.visible
+        function onModelReset(): void {
+            const n = tabBox.model.rowCount();
+            let at = Math.min(tabBox.chosen, n - 1);
+            for (let i = 0; i < n; ++i)
+                if (String(tabBox.idAt(i)) === String(tabBox.chosenId)) at = i;
+            if (at >= 0)
+                tabBox.choose(at);
+        }
+    }
+
+    // Tab and Shift+Tab. A tap at the end goes around; holding Tab stops there.
+    // Key repeats aren't marked as such, so they are told by their timing: the
+    // first comes 600 ms after the press (Plasma's default), the rest in quick
+    // succession.
+    property double lastTab: 0
+    property int wrappedFrom: -1
+    property int wrapTo: 0
+    readonly property Timer wrapLater: Timer { interval: 70; onTriggered: tabBox.choose(tabBox.wrapTo) }
+    function tab(delta) {
+        const n = tabBox.model.rowCount();
+        const now = Date.now(), since = now - tabBox.lastTab;
+        tabBox.lastTab = now;
+        tabBox.trusted = true;
+        if (n < 2)
+            return;
+        const repeat = since < 70;
+        const from = tabBox.wrappedFrom;
+        tabBox.wrappedFrom = -1;
+        if (wrapLater.running) {
+            wrapLater.stop();
+            if (repeat) return;
+            tabBox.choose(tabBox.wrapTo);
+        }
+        if (repeat && from >= 0) {      // it was a hold after all
+            tabBox.choose(from);
+            return;
+        }
+        const to = tabBox.chosen + delta;
+        if (to >= 0 && to < n) {
+            tabBox.choose(to);
+        } else if (!repeat) {
+            tabBox.wrapTo = (to + n) % n;
+            if (Math.abs(since - 600) < 60) {
+                wrapLater.start();
+            } else {
+                tabBox.wrappedFrom = tabBox.chosen;
+                tabBox.choose(tabBox.wrapTo);
+            }
+        }
+    }
+
     // A fresh popup each time Alt+Tab opens (as KWin's own switchers do), so it
     // is always sized to what it holds.
     Instantiator {
@@ -109,7 +259,7 @@ KWin.TabBoxSwitcher {
                 // ---- moving -------------------------------------------------------------------
                 function select(i) {
                     if (i >= 0 && i < cards.count)
-                        tabBox.currentIndex = i;
+                        tabBox.choose(i);
                 }
                 function step(delta) {
                     const n = cards.count;
@@ -208,6 +358,8 @@ KWin.TabBoxSwitcher {
                         // Biggest cards that fit in 80% of the screen's height;
                         // below the minimum size it scrolls instead.
                         function layout() {
+                            // A call left for later can come after the popup is gone.
+                            if (!tabBox || !tabBox.visible) return;
                             const maxH = tabBox.home.height * 0.8 - 2 * tabBox.pad;
                             let th = tabBox.baseThumbHeight;
                             let a = wall.arrange(th);
@@ -377,7 +529,10 @@ KWin.TabBoxSwitcher {
                 }
 
                 Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Left) { content.step(-1); event.accepted = true; }
+                    // ` and ~: the keys that open Alt+Tab for one app's windows
+                    if (event.key === Qt.Key_Tab || event.key === Qt.Key_QuoteLeft) { tabBox.tab(1); event.accepted = true; }
+                    else if (event.key === Qt.Key_Backtab || event.key === Qt.Key_AsciiTilde) { tabBox.tab(-1); event.accepted = true; }
+                    else if (event.key === Qt.Key_Left) { content.step(-1); event.accepted = true; }
                     else if (event.key === Qt.Key_Right) { content.step(1); event.accepted = true; }
                     else if (event.key === Qt.Key_Up) { content.vertical(-1); event.accepted = true; }
                     else if (event.key === Qt.Key_Down) { content.vertical(1); event.accepted = true; }

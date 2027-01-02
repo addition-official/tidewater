@@ -38,6 +38,8 @@ SETTINGS = [
     ("kwinrc", ["EdgeBarrier"], "CornerBarrier", "bool", "false"),
     # an app's icon bounced beside the cursor while it started
     ("klaunchrc", ["FeedbackStyle"], "BusyCursor", "bool", "false"),
+    # every other window vanished while Alt+Tab was open
+    ("kwinrc", ["TabBox"], "HighlightWindows", "bool", "false"),
     # typing on the empty desktop opened KRunner at the top of the screen
     ("krunnerrc", ["General"], "ActivateWhenTypingOnDesktop", "bool", "false"),
 ]
@@ -218,6 +220,10 @@ def remove():
     for name in ("Up", "Down", "Minimize All", "Restore All"):
         accel("unregister", "ss", "kwin", "Tidewater " + name)
     free_widget_keys(True)
+    # the Alt+Tab switcher's stand-ins (takeTab in its main.qml)
+    for name in ("Walk Through Windows", "Walk Through Windows (Reverse)",
+                 "Walk Through Windows of Current Application", "Walk Through Windows of Current Application (Reverse)"):
+        accel("unregister", "ss", "tidewater-alttab", name)
     for component, action, key in FREE:
         was = state.get("keys", {}).get(component + "/" + action)
         if was and was.get("changed"):
