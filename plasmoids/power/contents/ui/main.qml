@@ -46,8 +46,9 @@ PlasmoidItem {
         readonly property bool shown: Settings.showPower
         readonly property bool corner: Settings.showDesktopCorner
         // the corner's own sliver (its area also takes in the panel's margin
-        // up to the screen edge)
-        readonly property int gap: corner ? Math.max(4, Math.round(5 * design.unit)) : 0
+        // up to the screen edge). Not narrower: Plasma moves a click in that
+        // margin inward, and it landed on the power button.
+        readonly property int gap: corner ? Math.max(12, Math.round(12 * design.unit)) : 0
         readonly property int w: row.implicitWidth + gap
         Layout.minimumWidth: w
         Layout.preferredWidth: w

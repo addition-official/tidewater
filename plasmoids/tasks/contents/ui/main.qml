@@ -104,6 +104,42 @@ PlasmoidItem {
     readonly property int pad: Math.round(12 * k)
     readonly property int spacing: Math.max(2, Math.round(6 * design.unit))
 
+    // ---- the buttons ---------------------------------------------
+    property Item strip: null
+    property Item buttons: null         // the Repeater
+    // Win+1 to Win+9: plasmashell calls this on the widget that says it is a
+    // taskbar (X-Plasma-Provides in metadata.json)
+    function activateTaskAtIndex(index) {
+        const t = buttons ? buttons.itemAt(index) : null;
+        if (!t)
+            return;
+        if (t.isGroup)
+            cycleGroup(t);
+        else
+            t.leftClick();
+    }
+    // The app's next window (Win+number again, Ctrl+click), like Windows
+    function cycleGroup(t) {
+        hidePreview();
+        const n = t.windowCount;
+        let now = -1;
+        for (let i = 0; i < n; ++i)
+            if (tasks.data(tasks.makeModelIndex(t.index, i), TaskManager.AbstractTasksModel.IsActive) === true)
+                now = i;
+        if (n > 0)
+            tasks.requestActivate(tasks.makeModelIndex(t.index, (now + 1) % n));
+    }
+    // Tell KWin where each window's button is: minimizing goes there.
+    function publishGeometry() {
+        for (let i = 0; buttons && i < buttons.count; ++i) {
+            const b = buttons.itemAt(i);
+            const t = b && !b.visible && strip ? strip.moreButton : b;
+            if (b && !b.isLauncher && b.model.IsStartup !== true)
+                tasks.requestPublishDelegateGeometry(tasks.makeModelIndex(i), Qt.rect(0, 0, t.width, t.height), t);
+        }
+    }
+    Timer { id: geometryTimer; interval: 500; onTriggered: root.publishGeometry() }
+
     // ---- window previews (hover card) ----------------------------
     property var hoveredTask: null
     property var previewWindows: []
@@ -380,11 +416,13 @@ PlasmoidItem {
     Connections {
         target: tasks
         function onRowsRemoved() {
+            geometryTimer.restart();
             root.modelRev++;
             if (preview.visible)
                 Qt.callLater(root.fillPreview);
         }
         function onRowsInserted() {
+            geometryTimer.restart();
             root.modelRev++;
             if (preview.visible)
                 Qt.callLater(root.fillPreview);
@@ -418,11 +456,28 @@ PlasmoidItem {
             previewWindows = [];
             return;
         }
-        // only swap the list when something shown changed: swapping rebuilds the
-        // thumbnails, which would flicker on every title or focus change
-        const sig = l => JSON.stringify(l.map(w => [w.winId, w.title, w.minimized]));
+        // Only swap the list when a window came, went or was minimized: swapping
+        // rebuilds the cells with their thumbnails. Titles are kept apart: a
+        // title that changes all the time (a terminal's spinner) rebuilt the
+        // cells between the press and the release, and clicks were lost.
+        const sig = l => JSON.stringify(l.map(w => [w.winId, w.minimized]));
         if (sig(list) !== sig(previewWindows))
             previewWindows = list;
+        const titles = {};
+        for (const w of list)
+            titles[w.winId] = w.title;
+        previewTitles = titles;
+    }
+    property var previewTitles: ({})
+    function pickWin(winId) {
+        activateWin(winId);
+        preview.visible = false;
+    }
+    function closeFromCard(winId) {
+        closeWin(winId);
+        // the card refreshes itself once the window is really gone
+        if (previewWindows.length <= 1)
+            preview.visible = false;
     }
     Timer {
         id: openTimer
@@ -443,8 +498,8 @@ PlasmoidItem {
             preview.visible = false
     }
 
-    // The card never gets wider than most of the screen: past that, the
-    // last cell says how many more windows there are.
+    // The card never gets wider than most of the screen: with more windows
+    // than that, it is a list of their titles, like Windows.
     readonly property real cardMaxWidth: {
         const w = Plasmoid.containment.screenGeometry.width;
         return w > 0 ? Math.round(w * 0.8) : 1600;
@@ -452,8 +507,7 @@ PlasmoidItem {
     readonly property int cellWidth: 176 + 16
     readonly property int cellSpacing: 10
     readonly property int maxCells: Math.max(1, Math.floor((cardMaxWidth - 28 + cellSpacing) / (cellWidth + cellSpacing)))
-    // how many windows get a cell; the rest are counted in the "+N more" cell
-    readonly property int shownCells: previewWindows.length > maxCells ? maxCells - 1 : previewWindows.length
+    readonly property bool asList: previewWindows.length > maxCells
 
     // Where the card goes: above the hovered icon, kept inside the monitor
     // the icon is on. That monitor is found from Qt's own list of screens by
@@ -539,8 +593,8 @@ PlasmoidItem {
 
             Item {
                 id: card
-                width: Math.min(root.cardMaxWidth, Math.max(header.implicitWidth, cells.implicitWidth) + 28)
-                height: header.height + cells.height + 38
+                width: Math.min(root.cardMaxWidth, Math.max(header.implicitWidth, root.asList ? titleList.width : cells.implicitWidth) + 28)
+                height: header.height + (root.asList ? titleList.height : cells.height) + 38
 
                 Row {
                     id: header
@@ -583,7 +637,7 @@ PlasmoidItem {
                     anchors.topMargin: 12
                     spacing: root.cellSpacing
                     Repeater {
-                        model: root.previewWindows.slice(0, root.shownCells)
+                        model: root.asList ? [] : root.previewWindows
                         Rectangle {
                             id: cell
                             required property var modelData
@@ -622,7 +676,7 @@ PlasmoidItem {
                                 x: 8
                                 width: 176
                                 elide: Text.ElideRight
-                                text: cell.modelData.title
+                                text: root.previewTitles[cell.modelData.winId] || cell.modelData.title
                                 textFormat: Text.PlainText   // app/web-supplied text: never render it as HTML
                                 font.family: design.font
                                 font.pixelSize: 12
@@ -633,9 +687,12 @@ PlasmoidItem {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.activateWin(cell.modelData.winId);
-                                    preview.visible = false;
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.MiddleButton)
+                                        root.closeFromCard(cell.modelData.winId);
+                                    else
+                                        root.pickWin(cell.modelData.winId);
                                 }
                             }
                             Rectangle {
@@ -660,27 +717,76 @@ PlasmoidItem {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.closeWin(cell.modelData.winId);
-                                        // the card refreshes itself once the window is really gone
-                                        if (root.previewWindows.length <= 1)
-                                            preview.visible = false;
-                                    }
+                                    onClicked: root.closeFromCard(cell.modelData.winId)
                                 }
                             }
                         }
                     }
-                    // Too many windows to show: say how many more there are.
-                    Item {
-                        visible: root.shownCells < root.previewWindows.length
-                        width: root.cellWidth
-                        height: 99 + 44
+                }
+
+                // Too many windows for pictures: their titles, scrolling
+                ListView {
+                    id: titleList
+                    visible: root.asList
+                    x: 14
+                    anchors.top: header.bottom
+                    anchors.topMargin: 12
+                    width: 340
+                    height: Math.min(contentHeight, 36 * 12)
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: root.asList ? root.previewWindows : []
+                    QQC2.ScrollBar.vertical: ThinScrollBar { tint: design.mut }
+                    delegate: Rectangle {
+                        id: line
+                        required property var modelData
+                        width: titleList.width
+                        height: 36
+                        radius: 6
+                        color: lineArea.containsMouse || lineClose.containsMouse ? design.accC : "transparent"
                         Text {
-                            anchors.centerIn: parent
-                            text: "+" + (root.previewWindows.length - root.shownCells) + " more"
+                            x: 10
+                            width: parent.width - 48
+                            anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
+                            text: root.previewTitles[line.modelData.winId] || line.modelData.title
+                            textFormat: Text.PlainText
                             font.family: design.font
-                            font.pixelSize: 15
-                            color: design.mut
+                            font.pixelSize: 13
+                            color: lineArea.containsMouse || lineClose.containsMouse ? design.accCFg : design.fg
+                        }
+                        MouseArea {
+                            id: lineArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.MiddleButton)
+                                    root.closeFromCard(line.modelData.winId);
+                                else
+                                    root.pickWin(line.modelData.winId);
+                            }
+                        }
+                        Glyph {
+                            anchors.centerIn: lineClose
+                            visible: lineArea.containsMouse || lineClose.containsMouse
+                            name: "close"
+                            fallback: "window-close"
+                            size: 14
+                            color: design.accCFg
+                            fontAvailable: design.hasIconFont
+                        }
+                        MouseArea {
+                            id: lineClose
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 26
+                            height: 26
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.closeFromCard(line.modelData.winId)
                         }
                     }
                 }
@@ -690,8 +796,21 @@ PlasmoidItem {
 
     fullRepresentation: Item {
         id: strip
-        Layout.minimumWidth: row.implicitWidth
-        Layout.preferredWidth: row.implicitWidth
+        // Room for a few buttons at least; the ones that don't fit are behind a
+        // "..." button, like Windows (they pushed the clock off the screen).
+        readonly property int slot: root.iconSize + 2 * root.pad + root.spacing
+        readonly property int wanted: Math.max(0, tasks.count * slot - root.spacing)
+        readonly property int room: Math.max(1, Math.floor((width + root.spacing) / slot))
+        // how many buttons show (the "..." takes the last place)
+        readonly property int shown: tasks.count <= room ? tasks.count : Math.max(1, room - 1)
+        readonly property alias moreButton: more
+        onShownChanged: {
+            geometryTimer.restart();
+            if (shown >= tasks.count)
+                overflow.visible = false;
+        }
+        Layout.minimumWidth: Math.min(wanted, 4 * slot)
+        Layout.preferredWidth: wanted
         Layout.fillHeight: true
         // Fill the bar so the icons can sit left, or centered on the screen.
         Layout.fillWidth: Settings.expand
@@ -726,9 +845,14 @@ PlasmoidItem {
             function onYChanged() { Qt.callLater(strip.place); }
             function onWidthChanged() { Qt.callLater(strip.place); }
         }
-        Component.onCompleted: Qt.callLater(place)
+        Component.onCompleted: {
+            root.strip = strip;
+            root.buttons = repeater;
+            Qt.callLater(place);
+        }
         Connections {
             target: row
+            function onXChanged() { geometryTimer.restart(); }
             function onWidthChanged() {
                 Qt.callLater(strip.place);
             }
@@ -736,7 +860,22 @@ PlasmoidItem {
         Timer {
             interval: 1500
             running: true
-            onTriggered: strip.place()
+            onTriggered: {
+                strip.place();
+                strip.keepFilesOff();
+            }
+        }
+        // A file dropped on the panel: Plasma made an icon widget of it, there for
+        // good. Windows adds nothing. (Dropping widgets works in edit mode.)
+        readonly property bool editing: {
+            const c = Plasmoid.containment ? Plasmoid.containment.corona : null;
+            return !!c && c.editMode === true;
+        }
+        onEditingChanged: keepFilesOff()
+        function keepFilesOff() {
+            for (let p = strip.parent; p; p = p.parent)
+                if (p.appletRequestsInhibitDnD !== undefined)
+                    p.appletRequestsInhibitDnD = !editing;
         }
 
         // Right-click on an empty spot: Tidewater's settings (they live with
@@ -754,6 +893,17 @@ PlasmoidItem {
             PlasmaExtras.Menu {
                 id: stripMenu
                 visualParent: strip
+                PlasmaExtras.MenuItem {
+                    readonly property string app: {
+                        const o = Settings.searchOwner(Plasmoid.containment ? Plasmoid.containment.screen : -1);
+                        const ids = ["org.kde.plasma-systemmonitor.desktop", "org.gnome.SystemMonitor.desktop", "gnome-system-monitor.desktop"];
+                        return o ? ids.find(i => !!o.appsById[i]) || "" : "";
+                    }
+                    visible: app !== ""
+                    text: "Task Manager"
+                    icon: "utilities-system-monitor"
+                    onClicked: Settings.searchOwner(Plasmoid.containment ? Plasmoid.containment.screen : -1).launch(app)
+                }
                 PlasmaExtras.MenuItem {
                     text: "Tidewater settings..."
                     icon: "configure"
@@ -778,10 +928,12 @@ PlasmoidItem {
             spacing: root.spacing
 
             Repeater {
+                id: repeater
                 model: tasks
 
                 delegate: Item {
                     id: task
+                    visible: index < strip.shown
                     required property var model
                     required property int index
 
@@ -790,9 +942,10 @@ PlasmoidItem {
                     readonly property bool isActive: model.IsActive === true
                     readonly property bool isGroup: model.IsGroupParent === true
                     readonly property int windowCount: isLauncher ? 0 : (isGroup ? model.ChildCount : 1)
-                    // Pinned apps not running get Plasma's tooltip, which sits on
-                    // top and takes the hover from area: count both.
-                    readonly property bool hovered: area.containsMouse || (isLauncher && tip.containsMouse)
+                    // (a handler: it also sees the mouse over Plasma's tooltip area,
+                    // whose own "hovered" stayed on after a right-click menu)
+                    HoverHandler { id: hover }
+                    readonly property bool hovered: hover.hovered
                     onHoveredChanged: {
                         if (hovered && !isLauncher)
                             root.hoverTask(task);
@@ -813,6 +966,10 @@ PlasmoidItem {
                                 return root.badges[k];
                         return null;
                     }
+                    // asked for attention, and you have been there since
+                    property bool seen: false
+                    onIsActiveChanged: if (isActive) seen = true
+                    onBadgeChanged: seen = isActive || (seen && !!badge && badge.urgent)
                     readonly property int badgeCount: badge && badge.countVisible ? badge.count : 0
                     readonly property bool showProgress: !!badge && badge.progressVisible
                     readonly property bool beingDragged: root.dragging && root.dragKey === key
@@ -868,7 +1025,7 @@ PlasmoidItem {
                             anchors.fill: parent
                             radius: parent.radius
                             color: design.r.warning
-                            opacity: task.model.IsDemandingAttention || (task.badge && task.badge.urgent) ? 0.25 : 0
+                            opacity: task.model.IsDemandingAttention || (task.badge && task.badge.urgent && !task.seen) ? 0.25 : 0
                         }
                     }
 
@@ -970,9 +1127,27 @@ PlasmoidItem {
                         onClicked: mouse => {
                             root.hidePreview();
                             if (mouse.button === Qt.RightButton)
-                                menu.openRelative();
+                                task.openMenu();
                             else if (mouse.button === Qt.MiddleButton)
                                 tasks.requestNewInstance(task.modelIndex);
+                        }
+                    }
+
+                    // Dragging a file over an app brings its window to the front after
+                    // a moment, to drop it there, like Windows.
+                    DropArea {
+                        anchors.fill: parent
+                        onEntered: drag => {
+                            if (task.isLauncher) drag.accepted = false;
+                            else dragOpen.restart();
+                        }
+                        onExited: dragOpen.stop()
+                        onDropped: dragOpen.stop()
+                        Timer {
+                            id: dragOpen
+                            interval: 500
+                            onTriggered: if (task.isGroup) root.toggleGroupCard(task);
+                                else tasks.requestActivate(task.modelIndex)
                         }
                     }
 
@@ -987,6 +1162,32 @@ PlasmoidItem {
                         mainText: task.model.display || task.model.AppName || ""
                         textFormat: Text.PlainText   // app-supplied name: never markup
                         location: Plasmoid.location
+                    }
+
+                    // The app's own actions ("New private window"), from the start
+                    // widget's list of apps, on top of the menu like a jump list.
+                    // Made each time it opens (see StartMenu's showAppMenu).
+                    property var actionItems: []
+                    Component {
+                        id: actionItem
+                        PlasmaExtras.MenuItem {
+                            property var run
+                            onClicked: run()
+                        }
+                    }
+                    function openMenu() {
+                        for (const old of actionItems) { menu.removeMenuItem(old); old.destroy(); }
+                        const made = [];
+                        const o = Settings.searchOwner(Plasmoid.containment ? Plasmoid.containment.screen : -1);
+                        const key = root.appKey(model.LauncherUrlWithoutIcon);
+                        const app = o && key ? o.apps.find(a => root.appKey(a.id) === key) : null;
+                        for (const a of (app && app.actions) || []) {
+                            const mi = actionItem.createObject(menu, { text: a.name, icon: a.icon || "",
+                                run: () => o.launchAction(app.id, a.id) });
+                            if (mi) { menu.addMenuItem(mi, actionsEnd); made.push(mi); }
+                        }
+                        actionItems = made;
+                        menu.openRelative();
                     }
 
                     PlasmaExtras.Menu {
@@ -1006,6 +1207,12 @@ PlasmoidItem {
                             }
                         }
                         PlasmaExtras.MenuItem {
+                            id: actionsEnd
+                            separator: true
+                            visible: task.actionItems.length > 0
+                        }
+                        PlasmaExtras.MenuItem {
+                            visible: !task.actionItems.some(a => /^(open )?(a )?new window$/i.test(a.text))
                             text: "New window"
                             icon: "window-new"
                             onClicked: tasks.requestNewInstance(task.modelIndex)
@@ -1024,6 +1231,118 @@ PlasmoidItem {
                             text: task.isGroup ? "Close all windows" : "Close window"
                             icon: "window-close"
                             onClicked: tasks.requestClose(task.modelIndex)
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                id: more
+                visible: strip.shown < tasks.count
+                width: root.iconSize + 2 * root.pad
+                height: root.buttonHeight
+                radius: Math.round(14 * root.k)
+                color: overflow.visible || moreArea.containsMouse ? design.s2 : "transparent"
+                Glyph {
+                    anchors.centerIn: parent
+                    name: "more_horiz"
+                    fallback: "overflow-menu"
+                    size: 20
+                    color: design.fg
+                    fontAvailable: design.hasIconFont
+                }
+                MouseArea {
+                    id: moreArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: overflow.toggle()
+                }
+            }
+        }
+
+        // ---- the apps that don't fit ----
+        PlasmaCore.Dialog {
+            id: overflow
+            type: PlasmaCore.Dialog.PopupMenu
+            flags: Qt.WindowStaysOnTopHint
+            location: PlasmaCore.Types.Floating
+            hideOnWindowDeactivate: true
+            visible: false
+            property double hiddenAt: 0
+            onVisibleChanged: if (!visible) hiddenAt = Date.now(); else requestActivate()
+            function toggle() {
+                // (a click on the button closes it first, as it loses the keyboard)
+                if (visible || Date.now() - hiddenAt < 250) { visible = false; return; }
+                root.hidePreview();
+                place();
+                visible = true;
+            }
+            // (again once it has its real size: the grid is laid out as it shows)
+            onWidthChanged: if (visible) place()
+            onHeightChanged: if (visible) place()
+            function place() {
+                const p = more.mapToGlobal(0, 0);
+                const g = root.screenAt(p.x + more.width / 2, p.y + more.height / 2) || Plasmoid.containment.screenGeometry;
+                const w = grid.width + 16 + (margins ? margins.left + margins.right : 0);
+                const h = grid.height + 16 + (margins ? margins.top + margins.bottom : 0);
+                const bar = strip.Window.window.contentItem.mapToGlobal(0, 0);
+                x = Math.max(g.x + 8, Math.min(g.x + g.width - w - 8, Math.round(p.x + more.width / 2 - w / 2)));
+                y = Plasmoid.location === PlasmaCore.Types.TopEdge ? bar.y + strip.Window.window.height + 12
+                                                                   : Math.round(bar.y - h - 12);
+            }
+            mainItem: Item {
+                width: grid.width + 16
+                height: grid.height + 16
+                focus: true
+                Keys.onEscapePressed: overflow.visible = false
+                Grid {
+                    id: grid
+                    x: 8
+                    y: 8
+                    columns: Math.min(6, Math.max(1, tasks.count - strip.shown))
+                    spacing: 4
+                    Repeater {
+                        model: Math.max(0, tasks.count - strip.shown)
+                        Rectangle {
+                            id: hiddenApp
+                            required property int index
+                            readonly property Item button: { root.modelRev; return repeater.itemAt(strip.shown + index); }
+                            width: root.iconSize + 2 * root.pad
+                            height: width
+                            radius: 6
+                            color: button && button.isActive ? design.accC : hiddenArea.containsMouse ? design.s2 : "transparent"
+                            Kirigami.Icon {
+                                anchors.centerIn: parent
+                                width: root.iconSize
+                                height: root.iconSize
+                                source: hiddenApp.button ? hiddenApp.button.model.decoration : ""
+                            }
+                            Rectangle {
+                                visible: !!hiddenApp.button && hiddenApp.button.windowCount > 0
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 3
+                                width: hiddenApp.button && hiddenApp.button.isActive ? 16 : 6
+                                height: 3
+                                radius: 1.5
+                                color: hiddenApp.button && hiddenApp.button.isActive ? design.acc : design.alpha(design.fg, 0.4)
+                            }
+                            MouseArea {
+                                id: hiddenArea
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                onClicked: mouse => {
+                                    const b = hiddenApp.button;
+                                    overflow.visible = false;
+                                    if (!b) return;
+                                    if (mouse.button === Qt.MiddleButton) tasks.requestNewInstance(b.modelIndex);
+                                    else if (b.isGroup) root.cycleGroup(b);
+                                    else tasks.requestActivate(b.modelIndex);
+                                }
+                                QQC2.ToolTip.visible: containsMouse
+                                QQC2.ToolTip.delay: 500
+                                QQC2.ToolTip.text: hiddenApp.button ? (hiddenApp.button.model.AppName || hiddenApp.button.model.display || "") : ""
+                            }
                         }
                     }
                 }
@@ -1081,7 +1400,7 @@ PlasmoidItem {
                 if (from < 0)
                     return;
                 const slot = root.iconSize + 2 * root.pad + root.spacing;
-                let target = Math.max(0, Math.min(tasks.count - 1, Math.floor(mouse.x / slot)));
+                let target = Math.max(0, Math.min(strip.shown - 1, Math.floor(mouse.x / slot)));
                 // Pinned apps stay among the pinned ones and other apps after
                 // them (the model refuses anything else): stop at the edge, so
                 // a quick drag past it still gets as far as it can.
@@ -1102,7 +1421,16 @@ PlasmoidItem {
                 if (wasDrag)
                     return;
                 const t = taskAt(mouse.x, mouse.y);
-                if (t && t.key === key)
+                if (!t || t.key !== key)
+                    return;
+                // like Windows: Shift+click opens another window, Ctrl+click goes
+                // through the app's windows
+                if (mouse.modifiers & Qt.ShiftModifier) {
+                    root.hidePreview();
+                    tasks.requestNewInstance(t.modelIndex);
+                } else if ((mouse.modifiers & Qt.ControlModifier) && t.isGroup)
+                    root.cycleGroup(t);
+                else
                     t.leftClick();
             }
             onCanceled: {
